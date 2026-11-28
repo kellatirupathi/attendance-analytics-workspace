@@ -340,9 +340,15 @@ function AttendanceCard({ attendance }: { attendance: StudentScorecard["attendan
   );
 }
 
-/** A course needs attention when its classroom quiz, module quiz or Skill Assessment average so far is below 50% (missed ones count as 0). */
+/**
+ * A course needs attention when its classroom quiz, module quiz or Skill Assessment average so far is below 50%
+ * (missed ones count as 0), or when a quiz already held was not attempted (SPI needs 100% participation).
+ */
 const lowPart = (p: QuizPart | null) => p != null && p.avgPct < 50;
-const needsAttention = (c: ScorecardCourse) => lowPart(c.classroom) || lowPart(c.module) || lowPart(c.skillAssessment);
+const missedPart = (p: QuizPart | null) => p != null && p.total > p.attempted;
+const needsAttention = (c: ScorecardCourse) =>
+  lowPart(c.classroom) || lowPart(c.module) || lowPart(c.skillAssessment) ||
+  missedPart(c.classroom) || missedPart(c.module) || missedPart(c.skillAssessment);
 
 function NeedsAttentionCard({ data, onOpen }: { data: StudentScorecard; onOpen: () => void }) {
   const attention = data.courses.filter(needsAttention).length;
@@ -361,7 +367,7 @@ function NeedsAttentionCard({ data, onOpen }: { data: StudentScorecard; onOpen: 
       <p className={`mt-3 text-[34px] font-extrabold leading-none tabular-nums ${fresh ? "text-[#64748B]" : attention ? "text-[#D97706]" : "text-[#16A34A]"}`}>
         {fresh ? "No scores yet" : attention ? `${attention} of ${data.courses.length} ${data.courses.length === 1 ? "course" : "courses"}` : "None"}
       </p>
-      {!fresh && <p className="mt-1.5 text-xs text-[#6B7280]">{attention ? "average below 50% so far" : "All averages are 50% or more"}</p>}
+      {!fresh && <p className="mt-1.5 text-xs text-[#6B7280]">{attention ? "quizzes pending or average below 50%" : "All quizzes attempted, averages 50% or more"}</p>}
       {data.courses.length > 0 && (
         <>
           <div className="mt-4 flex h-3 gap-[3px] overflow-hidden rounded-full">
@@ -431,7 +437,12 @@ function NeedsAttentionDialog({ data, onClose }: { data: StudentScorecard; onClo
       c.classroom && c.classroom.total > c.classroom.attempted ? `${c.classroom.total - c.classroom.attempted} classroom` : null,
       c.module && c.module.total > c.module.attempted ? `${c.module.total - c.module.attempted} module` : null,
     ].filter(Boolean);
-    return pending.length ? `Attempt ${pending.join(" + ")} pending quizzes` : "Improve your quiz scores";
+    const skillPending = c.skillAssessment && c.skillAssessment.total > c.skillAssessment.attempted ? c.skillAssessment.total - c.skillAssessment.attempted : 0;
+    const parts = [
+      pending.length ? `Attempt ${pending.join(" + ")} pending quizzes` : null,
+      skillPending ? `${skillPending} Skill Assessment${skillPending === 1 ? "" : "s"} pending` : null,
+    ].filter(Boolean);
+    return parts.length ? parts.join(". ") : "Improve your quiz scores";
   };
   return (
     <Overlay onClose={onClose} className="place-items-center p-4">
