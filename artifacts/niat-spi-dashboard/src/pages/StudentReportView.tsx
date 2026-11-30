@@ -505,15 +505,18 @@ const completedPct = (p: { attempted: number; total: number }) => (p.total > 0 ?
 
 type StatusRow =
   | { kind: "rule"; name: string; need: string; state: CriterionState; value: string }
-  | { kind: "progress"; name: string; pct: number | null; empty: string };
+  | { kind: "progress"; name: string; pct: number | null; empty: string; courses: string };
 
 function CurrentStatus({ data }: { data: StudentScorecard }) {
   const e = data.eligibility;
+  // How many courses the % covers, so 100% in the one course that held a Skill Assessment is not read as all courses.
+  const total = data.courses.length;
+  const coursesWith = (has: (c: StudentScorecard["courses"][number]) => boolean) => `${data.courses.filter(has).length} of ${total} courses`;
   const rows: StatusRow[] = [
     { kind: "rule", name: "Attendance", need: "80% per course", state: e.attendance, value: data.attendance.coursesBelow > 0 ? `${data.attendance.coursesBelow} courses below` : e.attendance === "met" ? "Met" : "—" },
-    { kind: "progress", name: "Classroom Quizzes", pct: completedPct(e.classroom), empty: "—" },
-    { kind: "progress", name: "Module Quizzes", pct: completedPct(e.module), empty: "—" },
-    { kind: "progress", name: "Skill Assessments", pct: completedPct(e.skillAssessment), empty: isNewSemester(data) && data.skillAssessmentsAtCollege ? "—" : "Unavailable" },
+    { kind: "progress", name: "Classroom Quizzes", pct: completedPct(e.classroom), empty: "—", courses: coursesWith((c) => c.classroom != null) },
+    { kind: "progress", name: "Module Quizzes", pct: completedPct(e.module), empty: "—", courses: coursesWith((c) => c.module != null) },
+    { kind: "progress", name: "Skill Assessments", pct: completedPct(e.skillAssessment), empty: isNewSemester(data) && data.skillAssessmentsAtCollege ? "—" : "Unavailable", courses: coursesWith((c) => c.skillAssessment != null) },
     { kind: "rule", name: "Final Skill Assessment", need: "mandatory", state: e.finalAssessment, value: e.finalAssessment === "not_available" ? "Upcoming" : e.finalAssessment === "met" ? "Met" : "Not met" },
   ];
   return (
@@ -551,6 +554,7 @@ function CurrentStatus({ data }: { data: StudentScorecard }) {
                   <i className="block h-full rounded-full bg-[#2563EB]" style={{ width: `${row.pct}%` }} />
                 </i>
               )}
+              {row.pct != null && <span className="text-[11px] text-[#6B7280]">in {row.courses}</span>}
             </li>
           ),
         )}
