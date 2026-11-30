@@ -33,7 +33,7 @@ async function getReportConfig(): Promise<ReportConfig> {
 }
 
 /** Bump when a report rule changes in code, so saved reports are rebuilt on the next sync check. */
-const REPORT_RULES_VERSION = "sa-best-per-round-2026-11-20";
+const REPORT_RULES_VERSION = "fsa-scores-2026-11-30";
 
 /** Changes when the report rules, course credits, the SA map or removed courses change; reports built before are out of date. */
 export async function reportConfigVersion(): Promise<string> {
@@ -47,16 +47,25 @@ function assembleScorecard(
   subjects: SubjectAttendance[],
   quizRows: StudentQuizCourseRow[],
   skillAssessments: StudentSkillAssessment[],
+  finalAssessments: StudentSkillAssessment[],
   { credits, saMap, removed }: ReportConfig,
 ): StudentScorecard {
   const weighted = subjects.map((subject) => ({ ...subject, weight: courseWeight(credits, subject.courseIds ?? []) }));
-  // Skill Assessments carry the assessment team's course codes; the skill_assessment_course_map
+  // Skill Assessments and Finals carry the assessment team's course codes; the skill_assessment_course_map
   // table links them to report courses. Unmapped ones stay off the report until the map has them.
-  const skillRows: SkillAssessmentRow[] = skillAssessments.flatMap((sa) => {
-    const course = reportCourseIn(saMap.value, sa.college, sa.batch, sa.semester, sa.saCourse);
-    return course ? [{ course, round: `${sa.semester}|${sa.round}`, held: sa.held, attempted: sa.attempted, scorePct: sa.scorePct }] : [];
-  });
-  const scorecard = buildScorecard(identity, weighted, quizRows, removedCoursesIn(removed.value, identity.instituteName), skillRows);
+  const linked = (rows: StudentSkillAssessment[]): SkillAssessmentRow[] =>
+    rows.flatMap((sa) => {
+      const course = reportCourseIn(saMap.value, sa.college, sa.batch, sa.semester, sa.saCourse);
+      return course ? [{ course, round: `${sa.semester}|${sa.round}`, held: sa.held, attempted: sa.attempted, scorePct: sa.scorePct }] : [];
+    });
+  const scorecard = buildScorecard(
+    identity,
+    weighted,
+    quizRows,
+    removedCoursesIn(removed.value, identity.instituteName),
+    linked(skillAssessments),
+    linked(finalAssessments),
+  );
   // The semester the report covers, for the title tag on the student report.
   return { ...scorecard, semesterTitle: identity.semester, semesterStart: identity.semesterStart, semesterEnd: identity.semesterEnd };
 }
@@ -72,11 +81,12 @@ export interface BuiltReport {
 export async function buildStudentReport(studentId: string): Promise<BuiltReport | null> {
   // Ended semesters SPI never tracked are not reported (untrackedReports.ts).
   await loadUntrackedReports();
-  const [identities, subjects, quizRows, skillAssessments, config] = await Promise.all([
+  const [identities, subjects, quizRows, skillAssessments, finalAssessments, config] = await Promise.all([
     getReportIdentities({ studentId }),
     getStudentSubjects(studentId),
     getQuizCourseRows({ studentId }),
     getSkillAssessmentRows({ studentId }),
+    getSkillAssessmentRows({ studentId }, "final"),
     getReportConfig(),
   ]);
   const identity = identities[0];
@@ -86,6 +96,7 @@ export async function buildStudentReport(studentId: string): Promise<BuiltReport
     subjects,
     [...quizRows.values()].flat(),
     [...skillAssessments.values()].flat(),
+    [...finalAssessments.values()].flat(),
     config,
   );
   return { identity, scorecard };
@@ -105,13 +116,14 @@ export async function getStudentScorecard(studentId: string): Promise<StudentSco
 export async function buildAllScorecards(): Promise<BuiltReport[]> {
   // Ended semesters SPI never tracked are not reported (untrackedReports.ts).
   await loadUntrackedReports();
-  const [identities, subjects, endedIdentities, endedSubjects, quizRows, skillAssessments, config] = await Promise.all([
+  const [identities, subjects, endedIdentities, endedSubjects, quizRows, skillAssessments, finalAssessments, config] = await Promise.all([
     getReportIdentities("all"),
     getSubjectsByStudent(),
     getReportIdentities("all", "ended"),
     getSubjectsByStudent("ended"),
     getQuizCourseRows("all"),
     getSkillAssessmentRows("all"),
+    getSkillAssessmentRows("all", "final"),
     getReportConfig(),
   ]);
   const build = (identity: ReportIdentity, bySubjects: typeof subjects, ended: boolean): BuiltReport => ({
@@ -121,6 +133,7 @@ export async function buildAllScorecards(): Promise<BuiltReport[]> {
       bySubjects.get(identity.studentKey) ?? [],
       quizRows.get(identity.studentKey) ?? [],
       skillAssessments.get(identity.studentKey) ?? [],
+      finalAssessments.get(identity.studentKey) ?? [],
       config,
     ),
     ...(ended ? { ended: true } : {}),

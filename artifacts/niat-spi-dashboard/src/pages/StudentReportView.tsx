@@ -23,6 +23,11 @@ interface QuizPart {
   total: number;
 }
 
+interface FinalPart {
+  state: "written" | "absent" | "awaited";
+  scorePct: number | null;
+}
+
 interface ScorecardCourse {
   name: string;
   present: number;
@@ -34,6 +39,8 @@ interface ScorecardCourse {
   classroom: QuizPart | null;
   module: QuizPart | null;
   skillAssessment: QuizPart | null;
+  /** Missing on reports saved before Final scores were loaded: same as not held yet. */
+  finalAssessment?: FinalPart | null;
   courseScore: number | null;
   level: SkillLevel | null;
   points: number | null;
@@ -566,6 +573,14 @@ function CurrentStatus({ data }: { data: StudentScorecard }) {
 /* ------------------------------------------------------------------ */
 /*  Course-wise progress (no score / level / points mid-semester)      */
 /* ------------------------------------------------------------------ */
+/** Final Skill Assessment: the best score; Ab when held and not written; Awaited while the result is pending. */
+function FinalCell({ part }: { part: FinalPart | null }) {
+  if (!part) return <Chip tone="grey">Upcoming</Chip>;
+  if (part.state === "absent") return <Chip tone="red">Ab</Chip>;
+  if (part.state === "awaited" || part.scorePct == null) return <Chip tone="purple">Awaited</Chip>;
+  return <b className="font-semibold text-[#0B1F4D]">{part.scorePct}%</b>;
+}
+
 /** The course's average only; how many were attempted is in Current Status and on the internal dashboard. */
 function QuizCell({ part }: { part: QuizPart | null }) {
   if (!part) return <Chip tone="purple">Awaited</Chip>;
@@ -627,7 +642,7 @@ function CourseTable({ data, onOpenGuide }: { data: StudentScorecard; onOpenGuid
                   <td className={`${td} ${sep}`}><QuizCell part={c.classroom} /></td>
                   <td className={td}><QuizCell part={c.module} /></td>
                   <td className={td}>{c.skillAssessment ? <QuizCell part={c.skillAssessment} /> : saAwaited ? <Chip tone="purple">Awaited</Chip> : <Chip tone="grey">Unavailable</Chip>}</td>
-                  <td className={td}><Chip tone="grey">Upcoming</Chip></td>
+                  <td className={td}><FinalCell part={c.finalAssessment ?? null} /></td>
                   <td className={`${td} ${sep}`}>
                     {c.weight == null ? (
                       fresh ? <span className="font-semibold text-[#94A3B8]" aria-label="Not set">—</span> : <Chip tone="grey">Not set</Chip>

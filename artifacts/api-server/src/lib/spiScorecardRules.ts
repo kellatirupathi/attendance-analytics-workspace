@@ -81,6 +81,19 @@ export interface SkillAssessmentRow {
   scorePct: number | null;
 }
 
+/**
+ * The Final Skill Assessment of one course (§3.1, once, end of course), same rule as Skill Assessments.
+ * - written: best evaluated attempt per round, averaged over rounds held, 0–100 (today one round per course);
+ * - absent: held (its window closed) and never attempted, level Ab (§3.2, §4);
+ * - awaited: attempted, result not evaluated yet.
+ * A Final not held yet has no part (the report shows "Upcoming").
+ */
+export interface FinalPart {
+  state: "written" | "absent" | "awaited";
+  /** Best evaluated score when written; null otherwise. */
+  scorePct: number | null;
+}
+
 export interface QuizPart {
   /** Score (%) over the quizzes held: best-attempt scores ÷ quizzes held, so a missed quiz counts as 0 (§4). */
   avgPct: number;
@@ -102,6 +115,8 @@ export interface ScorecardCourse {
   classroom: QuizPart | null;
   module: QuizPart | null;
   skillAssessment: QuizPart | null;
+  /** Final Skill Assessment; null when not held yet. Shown only: not yet part of the course score. */
+  finalAssessment: FinalPart | null;
   /** Course score out of 100; null when the course has no assessment data yet. */
   courseScore: number | null;
   level: SkillLevel | null;
@@ -297,6 +312,24 @@ export function groupSkillAssessments(rows: SkillAssessmentRow[], courseKeys: Se
   return parts;
 }
 
+/**
+ * Final Skill Assessment per report course, by the same rule as Skill Assessments (groupSkillAssessments): best
+ * evaluated attempt per round (tag, e.g. SEM_3_FINAL), averaged over the rounds held; a held round with no attempt
+ * counts 0. Every round held and none attempted → "absent" (Ab). Nothing held yet but an attempt waiting for
+ * evaluation → "awaited". Nothing held and nothing attempted → no part ("Upcoming").
+ */
+export function groupFinalAssessments(rows: SkillAssessmentRow[], courseKeys: Set<string>): Map<string, FinalPart> {
+  const parts = new Map<string, FinalPart>();
+  for (const [key, part] of groupSkillAssessments(rows, courseKeys)) {
+    parts.set(key, part.attempted > 0 ? { state: "written", scorePct: part.avgPct } : { state: "absent", scorePct: null });
+  }
+  for (const row of rows) {
+    const key = courseKey(row.course);
+    if (courseKeys.has(key) && !parts.has(key) && row.attempted && !row.held) parts.set(key, { state: "awaited", scorePct: null });
+  }
+  return parts;
+}
+
 function participation(parts: (QuizPart | null)[]): { state: CriterionState; attempted: number; total: number } {
   const attempted = parts.reduce((sum, p) => sum + (p?.attempted ?? 0), 0);
   const total = parts.reduce((sum, p) => sum + (p?.total ?? 0), 0);
@@ -311,17 +344,20 @@ export function buildScorecard(
   /** Plain names of courses removed from the report for this student's campus (config/report-removed-courses.json). */
   removedCourses: ReadonlySet<string> = new Set(),
   skillRows: SkillAssessmentRow[] = [],
+  /** Final Skill Assessment rows, linked to report courses like skillRows. */
+  finalRows: SkillAssessmentRow[] = [],
 ): StudentScorecard {
   const named = subjects.filter((s) => namedCourse(s.subjectTitle) && !removedCourses.has(plainName(s.subjectTitle)));
   const keys = new Set(named.map((s) => courseKey(s.subjectTitle)));
   const classroomBy = groupQuizzes(quizRows, "classroom", keys);
   const moduleBy = groupQuizzes(quizRows, "module", keys);
   const skillBy = groupSkillAssessments(skillRows, keys);
+  const finalBy = groupFinalAssessments(finalRows, keys);
   // A course only planned so far (no attendance, no classroom or module quiz held, no
   // instructor assigned) is left off the report, e.g. NRI's Developer Tools Tab.
   const active = named.filter((s) => {
     const key = courseKey(s.subjectTitle);
-    return !(s.total === 0 && !classroomBy.has(key) && !moduleBy.has(key) && !skillBy.has(key) && s.hasInstructor === false);
+    return !(s.total === 0 && !classroomBy.has(key) && !moduleBy.has(key) && !skillBy.has(key) && !finalBy.has(key) && s.hasInstructor === false);
   });
 
   const courses: ScorecardCourse[] = active.map((s) => {
@@ -329,6 +365,7 @@ export function buildScorecard(
     const classroom = classroomBy.get(key) ?? null;
     const module = moduleBy.get(key) ?? null;
     const skillAssessment = skillBy.get(key) ?? null;
+    const finalAssessment = finalBy.get(key) ?? null;
 
     let sum = 0;
     let weight = 0;
@@ -364,6 +401,7 @@ export function buildScorecard(
       classroom,
       module,
       skillAssessment,
+      finalAssessment,
       courseScore,
       level: graded?.level ?? null,
       points: graded?.points ?? null,

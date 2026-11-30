@@ -77,7 +77,7 @@ import {
   type SummaryGroupBy,
 } from "./assessmentSummarySql.js";
 import { classroomQuizScoreSql, isClassroomQuizSql, isModuleQuizSql, moduleQuizScoreSql, quizAttemptedSql, quizHeldSql, quizScore, scopedQuizRowsSql } from "./quizScoreSql.js";
-import { skillAssessmentSql } from "./skillAssessmentType.js";
+import { finalAssessmentSql, skillAssessmentSql } from "./skillAssessmentType.js";
 
 /**
  * Every attendance query reads eligible students only (see eligibleStudents.ts),
@@ -5296,8 +5296,14 @@ export async function getStudentSkillAssessments(studentId: string): Promise<Stu
   return [...(await getSkillAssessmentRows({ studentId })).values()].flat();
 }
 
-/** Skill Assessments of one student or every student (the report sync), by student key. */
-export async function getSkillAssessmentRows(who: ReportStudents): Promise<Map<string, StudentSkillAssessment[]>> {
+/**
+ * Skill Assessments of one student or every student (the report sync), by student key.
+ * kind "final": the Final Skill Assessment rows instead (same table, same columns, finalAssessmentSql).
+ */
+export async function getSkillAssessmentRows(
+  who: ReportStudents,
+  kind: "skill" | "final" = "skill",
+): Promise<Map<string, StudentSkillAssessment[]>> {
   const params: Record<string, unknown> = {};
   const rows = await bqQuery<{
     student_key: string;
@@ -5325,7 +5331,7 @@ export async function getSkillAssessmentRows(who: ReportStudents): Promise<Map<s
       IF(UPPER(TRIM(IFNULL(evaluation_status, ''))) = 'EVALUATED', score_percentage, NULL) AS score_pct
     FROM ${SKILL_ASSESSMENT_TABLE}
     WHERE ${reportStudentMatch("student_user_id", who, params)}
-      AND ${skillAssessmentSql()}
+      AND ${kind === "final" ? finalAssessmentSql() : skillAssessmentSql()}
       AND semester_course_name IS NOT NULL`,
     params,
     BQ_LOCATION,

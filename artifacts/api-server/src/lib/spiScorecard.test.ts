@@ -324,3 +324,47 @@ test("COURSE_QUIZ rows do not change the Classroom Quiz score of a course", () =
   assert.deepEqual(withCq, { avgPct: 1.2, attempted: 1, total: 60 }); // 70 x 1 / 60; counting the Course Quiz gave 1.1 of 61
   assert.equal(toStudentQuizCourseRow(courseQuiz).kind, null);
 });
+
+test("Final Skill Assessment: best evaluated attempt, Ab when held and not written, Awaited while pending", () => {
+  const course = "Back End Development";
+  const card = (rows: { held: boolean; attempted: boolean; scorePct: number | null }[]) =>
+    buildScorecard({ studentId: "x", studentName: "x" }, [{ subjectTitle: course, present: 1, total: 1, weight: 5 }], [], new Set(), [],
+      rows.map((r) => ({ course, round: "Semester 3|SEM_3_FINAL", ...r })));
+  // Re-sit: the best evaluated attempt counts.
+  assert.deepEqual(card([{ held: true, attempted: true, scorePct: 28.33 }, { held: true, attempted: true, scorePct: 61.66 }]).courses[0]!.finalAssessment,
+    { state: "written", scorePct: 61.7 });
+  // Held, never attempted: Ab.
+  assert.deepEqual(card([{ held: true, attempted: false, scorePct: null }]).courses[0]!.finalAssessment, { state: "absent", scorePct: null });
+  // A missed link plus a written attempt: the written score, not Ab.
+  assert.deepEqual(card([{ held: true, attempted: false, scorePct: null }, { held: true, attempted: true, scorePct: 45 }]).courses[0]!.finalAssessment,
+    { state: "written", scorePct: 45 });
+  // Attempted, not evaluated yet: Awaited, never 0 or Ab.
+  assert.deepEqual(card([{ held: false, attempted: true, scorePct: null }, { held: true, attempted: false, scorePct: null }]).courses[0]!.finalAssessment,
+    { state: "awaited", scorePct: null });
+  // Same rule as Skill Assessments: a second round (another tag) is averaged; a held round not attempted counts 0.
+  const rounds = (rs: { round: string; held: boolean; attempted: boolean; scorePct: number | null }[]) =>
+    buildScorecard({ studentId: "x", studentName: "x" }, [{ subjectTitle: course, present: 1, total: 1, weight: 5 }], [], new Set(), [],
+      rs.map((r) => ({ course, ...r }))).courses[0]!.finalAssessment;
+  assert.deepEqual(rounds([{ round: "F1", held: true, attempted: true, scorePct: 80 }, { round: "F2", held: true, attempted: true, scorePct: 60 }]),
+    { state: "written", scorePct: 70 });
+  assert.deepEqual(rounds([{ round: "F1", held: true, attempted: true, scorePct: 80 }, { round: "F2", held: true, attempted: false, scorePct: null }]),
+    { state: "written", scorePct: 40 });
+  assert.deepEqual(rounds([{ round: "F1", held: true, attempted: false, scorePct: null }, { round: "F2", held: true, attempted: false, scorePct: null }]),
+    { state: "absent", scorePct: null });
+  // Still open, not attempted: no part ("Upcoming").
+  assert.equal(card([{ held: false, attempted: false, scorePct: null }]).courses[0]!.finalAssessment, null);
+  assert.equal(card([]).courses[0]!.finalAssessment, null);
+  // Shown only: the course score and SPI do not change with the Final yet.
+  const withFinal = card([{ held: true, attempted: true, scorePct: 95 }]);
+  const without = card([]);
+  assert.equal(withFinal.courses[0]!.courseScore, without.courses[0]!.courseScore);
+  assert.equal(withFinal.spi, without.spi);
+  assert.equal(withFinal.eligibility.finalAssessment, "not_available");
+});
+
+test("Final Skill Assessment rows of a course not on the report are ignored", () => {
+  const sc = buildScorecard({ studentId: "x", studentName: "x" }, [{ subjectTitle: "English", present: 1, total: 1, weight: 1 }], [], new Set(), [],
+    [{ course: "Physics", held: true, attempted: true, scorePct: 80 }]);
+  assert.equal(sc.courses.length, 1);
+  assert.equal(sc.courses[0]!.finalAssessment, null);
+});

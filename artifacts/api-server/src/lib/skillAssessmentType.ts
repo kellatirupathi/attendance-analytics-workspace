@@ -8,7 +8,16 @@
  * Rows with no assessment_type (old, untagged rows) never count. Matching ignores case and spaces at the ends.
  */
 export function skillAssessmentSql(alias = ""): string {
+  return assessmentTypeSql("skill assessment", alias);
+}
+
+/** The Final Skill Assessment rows of the same table: assessment_type = "Final Skill Assessment", not MOCK. */
+export function finalAssessmentSql(alias = ""): string {
+  return assessmentTypeSql("final skill assessment", alias);
+}
+
+function assessmentTypeSql(type: string, alias: string): string {
   const col = (name: string) => (alias ? `${alias}.${name}` : name);
-  return `(LOWER(TRIM(IFNULL(${col("assessment_type")}, ''))) = 'skill assessment'
+  return `(LOWER(TRIM(IFNULL(${col("assessment_type")}, ''))) = '${type}'
        AND UPPER(TRIM(IFNULL(${col("assessment_variant")}, ''))) != 'MOCK')`;
 }
