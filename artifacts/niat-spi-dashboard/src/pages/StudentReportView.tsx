@@ -971,23 +971,69 @@ function FinalSpiCard({ fs }: { fs: FinalSpiData }) {
   );
 }
 
-function SkillDebtCard({ fs }: { fs: FinalSpiData }) {
+function SkillDebtCard({ fs, onOpen }: { fs: FinalSpiData; onOpen: () => void }) {
   return (
     <Card className="!border-[#FECDD3] !bg-[#FFF1F2]">
       <CardTitle icon={ICONS.shield} color="#9F1239">
         <span className="text-[#9F1239]">Skill Debt</span>
       </CardTitle>
       <p className="mt-3 text-[34px] font-extrabold leading-none text-[#BE123C]">{plural(fs.skillDebt.length, "course", "courses")}</p>
-      <ul className="mt-3.5 grid gap-1.5">
-        {fs.skillDebt.map((d) => (
-          <li key={d.name} className="flex items-center gap-2 text-[12.5px] text-[#0B1F4D]">
-            <LevelChip level={d.level} />
-            {d.name}
-          </li>
-        ))}
-      </ul>
-      <p className="mt-3 text-xs text-[#881337]">Re-attempt the Final Skill Assessment and score 50% or more to clear it.</p>
+      <button
+        type="button"
+        onClick={onOpen}
+        className="mt-4 inline-flex min-h-9 items-center gap-1.5 rounded-full border border-[#FDA4AF] bg-white px-3.5 py-[7px] text-xs font-semibold text-[#BE123C]"
+      >
+        View Details ›
+      </button>
     </Card>
+  );
+}
+
+/** The Skill Debt courses (F or Ab) with their Final score, and how to clear them. */
+function SkillDebtDialog({ fs, onClose }: { fs: FinalSpiData; onClose: () => void }) {
+  const courses = fs.courses.filter((c) => c.level === "F" || c.level === "Ab");
+  const th = "px-3 py-2.5 text-left text-[11.5px] font-semibold text-[#0B1F4D]";
+  const td = "border-t border-[#F1F4F9] px-3 py-3 align-middle";
+  return (
+    <Overlay onClose={onClose} className="place-items-center p-4">
+      <div className="max-h-[90vh] w-full max-w-[640px] overflow-y-auto rounded-[18px] bg-white shadow-[0_24px_60px_rgba(11,31,77,0.25)]">
+        <div className="flex items-center gap-3 border-b border-[#FECDD3] bg-gradient-to-b from-[#FFF7F8] to-[#FFF1F2] px-[22px] py-[18px]">
+          <span className="text-[#BE123C]"><Icon d={ICONS.shield} className="!h-[26px] !w-[26px]" /></span>
+          <div>
+            <h2 className="text-lg font-bold text-[#0B1F4D]">Skill Debt · {plural(courses.length, "course", "courses")}</h2>
+            <p className="mt-0.5 text-xs text-[#6B7280]">Your SPI is on hold until these are cleared</p>
+          </div>
+          <CloseButton onClose={onClose} />
+        </div>
+        <div className="px-[22px] py-4">
+          <div className="overflow-x-auto rounded-xl border border-[#E6ECF5]">
+            <table className="w-full min-w-[440px] border-collapse text-[12.5px] tabular-nums">
+              <thead className="bg-[#FFF1F2]">
+                <tr>
+                  <th className={th}>Course</th>
+                  <th className={`${th} !text-center`}>Final Skill Assessment</th>
+                  <th className={`${th} !text-center`}>Level</th>
+                  <th className={`${th} !text-center`}>Credits</th>
+                </tr>
+              </thead>
+              <tbody>
+                {courses.map((c) => (
+                  <tr key={c.name}>
+                    <td className={`${td} font-medium text-[#0B1F4D]`}>{c.name}</td>
+                    <td className={`${td} text-center`}><FinalScoreCell part={c.final} /></td>
+                    <td className={`${td} text-center`}><LevelChip level={c.level!} /></td>
+                    <td className={`${td} text-center font-semibold text-[#0B1F4D]`}>{c.weight ?? "—"}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+          <p className="mt-3.5 rounded-[10px] bg-[#FFF1F2] px-3 py-2.5 text-[12.5px] font-semibold text-[#9F1239]">
+            Re-attempt the Final Skill Assessment of each course and score 50% or more to clear it.
+          </p>
+        </div>
+      </div>
+    </Overlay>
   );
 }
 
@@ -1135,6 +1181,7 @@ export default function StudentReportView({ data, studentId, onSemester, updatin
   const [attentionOpen, setAttentionOpen] = useState(false);
   const [guideOpen, setGuideOpen] = useState(false);
   const [queryOpen, setQueryOpen] = useState(false);
+  const [debtOpen, setDebtOpen] = useState(false);
   const fs = data.finalSpi;
   const midSemester = !fs && !spiReady(data);
   const ended = data.semesterStatus === "ended";
@@ -1171,7 +1218,7 @@ export default function StudentReportView({ data, studentId, onSemester, updatin
             </p>
             <div className="grid gap-4 md:grid-cols-2">
               <FinalSpiCard fs={fs} />
-              {fs.skillDebt.length > 0 && <SkillDebtCard fs={fs} />}
+              {fs.skillDebt.length > 0 && <SkillDebtCard fs={fs} onOpen={() => setDebtOpen(true)} />}
             </div>
             <FinalCourseTable fs={fs} onOpenGuide={() => setGuideOpen(true)} />
           </>
@@ -1203,6 +1250,7 @@ export default function StudentReportView({ data, studentId, onSemester, updatin
       )}
 
       {attentionOpen && <NeedsAttentionDialog data={data} onClose={() => setAttentionOpen(false)} />}
+      {debtOpen && fs && <SkillDebtDialog fs={fs} onClose={() => setDebtOpen(false)} />}
       {guideOpen && (fs ? <FinalSpiGuide onClose={() => setGuideOpen(false)} /> : <SpiGuide data={data} onClose={() => setGuideOpen(false)} />)}
       {queryOpen && studentId && (
         <RaiseQueryForm
