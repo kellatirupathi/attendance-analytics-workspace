@@ -342,7 +342,8 @@ function AttendanceCard({ attendance }: { attendance: StudentScorecard["attendan
 
 /**
  * A course needs attention when its classroom quiz, module quiz or Skill Assessment average so far is below 50%
- * (missed ones count as 0), or when a quiz already held was not attempted (SPI needs 100% participation).
+ * (missed ones count as 0), or when a quiz already held was not attempted (students are still asked to complete
+ * every quiz, though completion is no longer an SPI eligibility rule).
  */
 const lowPart = (p: QuizPart | null) => p != null && p.avgPct < 50;
 const missedPart = (p: QuizPart | null) => p != null && p.total > p.attempted;
@@ -485,7 +486,10 @@ function NeedsAttentionDialog({ data, onClose }: { data: StudentScorecard; onClo
 }
 
 /* ------------------------------------------------------------------ */
-/*  Eligibility: one long strip                                        */
+/*  Current Status: one long strip                                     */
+/*  Attendance and the Final are SPI rules (met / not met). Quizzes   */
+/*  and Skill Assessments are no longer eligibility rules (Academics), */
+/*  so they show only the share completed, with no pass / fail mark.  */
 /* ------------------------------------------------------------------ */
 function StateDot({ state }: { state: CriterionState }) {
   const style = state === "met" ? "bg-[#22C55E]" : state === "not_met" ? "bg-[#E11D48]" : "bg-[#94A3B8]";
@@ -496,32 +500,60 @@ function StateDot({ state }: { state: CriterionState }) {
   );
 }
 
-function EligibilityStrip({ data }: { data: StudentScorecard }) {
+/** Share of held quizzes / rounds attempted, 0–100; null when none held yet. */
+const completedPct = (p: { attempted: number; total: number }) => (p.total > 0 ? Math.round(Math.min(1, p.attempted / p.total) * 100) : null);
+
+type StatusRow =
+  | { kind: "rule"; name: string; need: string; state: CriterionState; value: string }
+  | { kind: "progress"; name: string; pct: number | null; empty: string };
+
+function CurrentStatus({ data }: { data: StudentScorecard }) {
   const e = data.eligibility;
-  const share = (p: { attempted: number; total: number }) => (p.total > 0 ? `${Math.round((p.attempted / p.total) * 100)}%` : "—");
-  const rows: [string, CriterionState, string][] = [
-    ["Attendance · 80% per course", e.attendance, data.attendance.coursesBelow > 0 ? `${data.attendance.coursesBelow} courses below` : e.attendance === "met" ? "Met" : "—"],
-    ["Classroom Quizzes · 100% completion", e.classroom.state, e.classroom.total > 0 ? `${share(e.classroom)} completed` : "—"],
-    ["Module Quizzes · 100% completion", e.module.state, e.module.total > 0 ? `${share(e.module)} completed` : "—"],
-    ["Skill Assessments · 100% completion", e.skillAssessment.state, e.skillAssessment.total > 0 ? `${share(e.skillAssessment)} completed` : isNewSemester(data) && data.skillAssessmentsAtCollege ? "—" : "Unavailable"],
-    ["Final Skill Assessment · mandatory", e.finalAssessment, e.finalAssessment === "not_available" ? "Upcoming" : e.finalAssessment === "met" ? "Met" : "Not met"],
+  const rows: StatusRow[] = [
+    { kind: "rule", name: "Attendance", need: "80% per course", state: e.attendance, value: data.attendance.coursesBelow > 0 ? `${data.attendance.coursesBelow} courses below` : e.attendance === "met" ? "Met" : "—" },
+    { kind: "progress", name: "Classroom Quizzes", pct: completedPct(e.classroom), empty: "—" },
+    { kind: "progress", name: "Module Quizzes", pct: completedPct(e.module), empty: "—" },
+    { kind: "progress", name: "Skill Assessments", pct: completedPct(e.skillAssessment), empty: isNewSemester(data) && data.skillAssessmentsAtCollege ? "—" : "Unavailable" },
+    { kind: "rule", name: "Final Skill Assessment", need: "mandatory", state: e.finalAssessment, value: e.finalAssessment === "not_available" ? "Upcoming" : e.finalAssessment === "met" ? "Met" : "Not met" },
   ];
   return (
     <Card>
-      <CardTitle icon={ICONS.shield}>Eligibility Status</CardTitle>
+      <CardTitle icon={ICONS.shield}>Current Status</CardTitle>
       <ul className="mt-3 grid gap-3 tabular-nums sm:grid-cols-2 lg:grid-cols-5">
-        {rows.map(([title, state, value]) => (
-          <li key={title} className="grid grid-cols-[26px_1fr] items-center gap-x-2.5 gap-y-1 rounded-xl border border-[#E6ECF5] px-[13px] py-[11px]">
-            <StateDot state={state} />
-            {/* Name on one line, the requirement on the next, so every box breaks the same way. */}
-            <span className="text-xs leading-snug">
-              {title.split(" · ")[0]}
-              {title.startsWith("Attendance") && <AttendanceInfo className="ml-1 text-[#6B7280]" />}
-              <span className="block text-[#6B7280]">{title.split(" · ")[1]}</span>
-            </span>
-            <b className="text-[15px] font-bold text-[#0B1F4D]">{value}</b>
-          </li>
-        ))}
+        {rows.map((row) =>
+          row.kind === "rule" ? (
+            <li key={row.name} className="grid grid-cols-[26px_1fr] items-center gap-x-2.5 gap-y-1 rounded-xl border border-[#E6ECF5] px-[13px] py-[11px]">
+              <StateDot state={row.state} />
+              {/* Name on one line, the requirement on the next, so every box breaks the same way. */}
+              <span className="text-xs leading-snug">
+                {row.name}
+                {row.name === "Attendance" && <AttendanceInfo className="ml-1 text-[#6B7280]" />}
+                <span className="block text-[#6B7280]">{row.need}</span>
+              </span>
+              <b className="text-[15px] font-bold text-[#0B1F4D]">{row.value}</b>
+            </li>
+          ) : (
+            <li key={row.name} className="grid content-center gap-1 rounded-xl border border-[#E6ECF5] px-[13px] py-[11px]">
+              <span className="text-xs leading-snug">
+                {row.name}
+                <span className="block text-[#6B7280]">Completed</span>
+              </span>
+              <b className="text-[15px] font-bold text-[#0B1F4D]">{row.pct == null ? row.empty : `${row.pct}%`}</b>
+              {row.pct != null && (
+                <i
+                  className="block h-1.5 overflow-hidden rounded-full bg-[#E2E8F0]"
+                  role="progressbar"
+                  aria-label={`${row.name} completed`}
+                  aria-valuenow={row.pct}
+                  aria-valuemin={0}
+                  aria-valuemax={100}
+                >
+                  <i className="block h-full rounded-full bg-[#2563EB]" style={{ width: `${row.pct}%` }} />
+                </i>
+              )}
+            </li>
+          ),
+        )}
       </ul>
     </Card>
   );
@@ -530,17 +562,10 @@ function EligibilityStrip({ data }: { data: StudentScorecard }) {
 /* ------------------------------------------------------------------ */
 /*  Course-wise progress (no score / level / points mid-semester)      */
 /* ------------------------------------------------------------------ */
+/** The course's average only; how many were attempted is in Current Status and on the internal dashboard. */
 function QuizCell({ part }: { part: QuizPart | null }) {
   if (!part) return <Chip tone="purple">Awaited</Chip>;
-  const missed = part.attempted < part.total;
-  return (
-    <>
-      <b className="font-semibold text-[#0B1F4D]">{part.avgPct}%</b>
-      <small className={`block text-[10.5px] ${missed ? "text-[#E11D48]" : "text-[#6B7280]"}`}>
-        {part.attempted} of {part.total} attempted
-      </small>
-    </>
-  );
+  return <b className="font-semibold text-[#0B1F4D]">{part.avgPct}%</b>;
 }
 
 function CourseTable({ data, onOpenGuide }: { data: StudentScorecard; onOpenGuide: () => void }) {
@@ -648,9 +673,6 @@ const LEVEL_ROWS: [string, string, number, string, Tone][] = [
 
 const ELIGIBILITY_RULES: [string, string][] = [
   ["Attendance", "Minimum 80% per course (Recovery Mode if missed)"],
-  ["Classroom Quizzes", "100% participation"],
-  ["Module Quizzes", "100% completion"],
-  ["Skill Assessments", "100% participation"],
   ["Final Skill Assessment", "Mandatory participation"],
   ["Assessment honesty", "No malpractice cases"],
 ];
@@ -883,9 +905,9 @@ export default function StudentReportView({ data, studentId, onSemester, updatin
           <NeedsAttentionCard data={data} onOpen={() => setAttentionOpen(true)} />
         </div>
 
-        <EligibilityStrip data={data} />
-
         <CourseTable data={data} onOpenGuide={() => setGuideOpen(true)} />
+
+        <CurrentStatus data={data} />
       </main>
 
       {/* Floating, so it is visible without scrolling; the bottom padding keeps it off the last table row. */}
