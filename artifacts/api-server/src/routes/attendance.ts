@@ -24,6 +24,7 @@ import { QUIZ_COOKIE_NAME, quizDoneFor } from "../lib/spiQuiz.js";
 import { quizFinished } from "../lib/quizTracking.js";
 import { buildStudentReport } from "../lib/spiScorecard.js";
 import { getCachedPlacement, getCachedReport, getHistoryReport, getHistoryReportFor, getReportSemesters, saveReport } from "../lib/spiReportSync.js";
+import { getFinalSpi } from "../lib/finalSpiStore.js";
 import { collegeHasSkillAssessments, getSkillAssessmentMap } from "../lib/skillAssessmentMap.js";
 import { readSemesterParam, reportSemesterMenu, reportSemesterTitle } from "../lib/reportSemesters.js";
 import { savedReportEnded } from "../lib/reportEnded.js";
@@ -430,7 +431,11 @@ router.get(
       // page then shows Skill Assessments as Awaited instead of Unavailable.
       const college = (await getCachedPlacement(student))?.college ?? "";
       const skillAssessmentsAtCollege = college ? collegeHasSkillAssessments((await getSkillAssessmentMap()).value, college) : false;
-      data = { ...data, semesters: menu, skillAssessmentsAtCollege };
+      // FSA-only SPI generated from Admin → Final SPI for this student's semester (finalSpiStore.ts): the page then
+      // shows the Final SPI report card instead of the progress report.
+      const shownSemester = reportSemesterTitle(data);
+      const finalSpi = shownSemester ? await getFinalSpi(student, shownSemester) : null;
+      data = { ...data, semesters: menu, skillAssessmentsAtCollege, ...(finalSpi ? { finalSpi } : {}) };
       res.json(data);
     } catch (err) {
       req.log.error({ err }, "Error building student scorecard");

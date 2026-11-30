@@ -24,6 +24,8 @@ import { omitExcludedInstitutes, isExcludedInstitute } from "../lib/excludedInst
 import { cacheDeletePrefix } from "../lib/cache.js";
 import { listSaCourseMap, saCourseMapToConfirm, setSaCourseMapping } from "../lib/saCourseMapAdmin.js";
 import { parseMappingInput } from "../lib/saCourseMapAdminModel.js";
+import { computeScope, generateFinalSpi, listFinalSpiScopes, markFinalSpiRun, runResults } from "../lib/finalSpiStore.js";
+import { finalSpiCsv } from "../lib/fsaOnlySpi.js";
 
 const router = Router();
 
@@ -115,6 +117,108 @@ router.patch("/sa-course-map", async (req, res): Promise<void> => {
   } catch (err) {
     req.log.error({ err }, "Error saving the SA course map");
     res.status(500).json({ error: "Failed to save the mapping" });
+  }
+});
+
+// Final SPI (FSA only, fsaOnlySpi.ts): Super Admin only. List batches with Final data, preview, generate, mark final.
+function superadminOnly(req: import("express").Request, res: import("express").Response): boolean {
+  if (req.session?.role === "superadmin") return true;
+  res.status(403).json({ error: "Super Admin only" });
+  return false;
+}
+
+function readScope(body: unknown): { college: string; batch: string; semester: string } | null {
+  const b = (body ?? {}) as Record<string, unknown>;
+  const pick = (k: string) => (typeof b[k] === "string" ? (b[k] as string).trim() : "");
+  const scope = { college: pick("college"), batch: pick("batch"), semester: pick("semester") };
+  return scope.college && scope.batch && scope.semester ? scope : null;
+}
+
+router.get("/final-spi", async (req, res): Promise<void> => {
+  if (!superadminOnly(req, res)) return;
+  try {
+    res.json({ rows: await listFinalSpiScopes() });
+  } catch (err) {
+    req.log.error({ err }, "Error listing Final SPI batches");
+    res.status(500).json({ error: "Failed to list batches" });
+  }
+});
+
+router.post("/final-spi/preview", async (req, res): Promise<void> => {
+  if (!superadminOnly(req, res)) return;
+  const scope = readScope(req.body);
+  if (!scope) {
+    res.status(400).json({ error: "college, batch and semester are required" });
+    return;
+  }
+  try {
+    const { results, ...summary } = await computeScope(scope);
+    res.json({ ...summary, csv: finalSpiCsv(scope, results) });
+  } catch (err) {
+    req.log.error({ err }, "Error previewing Final SPI");
+    res.status(500).json({ error: "Failed to preview" });
+  }
+});
+
+router.post("/final-spi/generate", async (req, res): Promise<void> => {
+  if (!superadminOnly(req, res)) return;
+  const scope = readScope(req.body);
+  if (!scope) {
+    res.status(400).json({ error: "college, batch and semester are required" });
+    return;
+  }
+  const note = typeof (req.body as { note?: unknown })?.note === "string" ? String((req.body as { note: string }).note).slice(0, 500) : null;
+  try {
+    const result = await generateFinalSpi(scope, { by: req.session?.email ?? null, note });
+    if (!result.ok) {
+      res.status(409).json({ error: result.error });
+      return;
+    }
+    const { results: _r, ...summary } = result.summary;
+    req.log.info({ scope, runId: result.runId, by: req.session?.email }, "Final SPI generated");
+    res.json({ runId: result.runId, ...summary });
+  } catch (err) {
+    req.log.error({ err }, "Error generating Final SPI");
+    res.status(500).json({ error: "Failed to generate" });
+  }
+});
+
+router.post("/final-spi/runs/:id/final", async (req, res): Promise<void> => {
+  if (!superadminOnly(req, res)) return;
+  const id = Number(req.params["id"]);
+  if (!Number.isInteger(id) || id <= 0) {
+    res.status(400).json({ error: "Invalid run" });
+    return;
+  }
+  try {
+    const ok = await markFinalSpiRun(id, req.session?.email ?? null);
+    if (!ok) {
+      res.status(404).json({ error: "Run not found or already final" });
+      return;
+    }
+    req.log.info({ runId: id, by: req.session?.email }, "Final SPI run marked final");
+    res.json({ ok: true });
+  } catch (err) {
+    req.log.error({ err }, "Error marking a Final SPI run final");
+    res.status(500).json({ error: "Failed to mark final" });
+  }
+});
+
+router.get("/final-spi/runs/:id/csv", async (req, res): Promise<void> => {
+  if (!superadminOnly(req, res)) return;
+  const id = Number(req.params["id"]);
+  try {
+    const run = Number.isInteger(id) && id > 0 ? await runResults(id) : null;
+    if (!run) {
+      res.status(404).json({ error: "Run not found" });
+      return;
+    }
+    res.set("Content-Type", "text/csv; charset=utf-8");
+    res.set("Content-Disposition", `attachment; filename="final-spi-run-${id}.csv"`);
+    res.send(finalSpiCsv(run.scope, run.results));
+  } catch (err) {
+    req.log.error({ err }, "Error exporting a Final SPI run");
+    res.status(500).json({ error: "Failed to export" });
   }
 });
 

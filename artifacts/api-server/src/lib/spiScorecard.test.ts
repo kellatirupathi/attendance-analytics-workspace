@@ -368,3 +368,66 @@ test("Final Skill Assessment rows of a course not on the report are ignored", ()
   assert.equal(sc.courses.length, 1);
   assert.equal(sc.courses[0]!.finalAssessment, null);
 });
+
+import { buildFinalSpi, finalSpiCsv } from "./fsaOnlySpi.js";
+
+test("FSA-only SPI: level and points from the Final score, SPI = Σ points × credits ÷ Σ credits", () => {
+  const courses = [
+    { name: "Advanced Communication Skills", weight: 2 },
+    { name: "AI For Finance", weight: 2 },
+    { name: "Back End Development", weight: 5 },
+    { name: "Logical Reasoning", weight: 2 },
+    { name: "Probability and Statistics", weight: 3 },
+  ];
+  const f = (course: string, scorePct: number) => ({ course, round: "Semester 3|SEM_3_FINAL", held: true, attempted: true, scorePct });
+  const r = buildFinalSpi(courses, [f("Advanced Communication Skills", 92), f("AI For Finance", 84), f("Back End Development", 78), f("Logical Reasoning", 86), f("Probability and Statistics", 64)]);
+  // 10×2 + 9×2 + 8×5 + 9×2 + 7×3 = 117; ÷ 14 = 8.36
+  assert.equal(r.status, "spi");
+  assert.equal(r.totalWeightedPoints, 117);
+  assert.equal(r.totalWeight, 14);
+  assert.equal(r.spi, 8.36);
+  assert.deepEqual(r.courses.map((c) => c.level), ["A+", "A", "B", "A", "C"]);
+  assert.deepEqual(r.skillDebt, []);
+});
+
+test("FSA-only SPI: F or Ab is Skill Debt and holds the SPI; the number is kept for staff", () => {
+  const courses = [{ name: "A", weight: 2 }, { name: "B", weight: 5 }, { name: "C", weight: 3 }];
+  const r = buildFinalSpi(courses, [
+    { course: "A", held: true, attempted: true, scorePct: 90 },
+    { course: "B", held: true, attempted: true, scorePct: 45 },
+    { course: "C", held: true, attempted: false, scorePct: null },
+  ]);
+  assert.equal(r.status, "on_hold");
+  assert.deepEqual(r.skillDebt, [{ name: "B", level: "F" }, { name: "C", level: "Ab" }]);
+  // B and C count with 0 points: 10×2 ÷ 10 = 2
+  assert.equal(r.spi, 2);
+  assert.equal(r.totalWeight, 10);
+});
+
+test("FSA-only SPI: edge cases", () => {
+  const courses = [{ name: "A", weight: 2 }, { name: "B", weight: null }, { name: "C", weight: 3 }];
+  // No Final at all: no SPI, not Skill Debt.
+  const none = buildFinalSpi(courses, []);
+  assert.equal(none.status, "no_fsa");
+  assert.equal(none.spi, null);
+  assert.deepEqual(none.skillDebt, []);
+  // A course with no credits is shown but left out of the SPI; a course with no Final is left out.
+  const r = buildFinalSpi(courses, [{ course: "A", held: true, attempted: true, scorePct: 81 }, { course: "B", held: true, attempted: true, scorePct: 95 }]);
+  assert.equal(r.status, "spi");
+  assert.equal(r.spi, 9);
+  assert.deepEqual(r.courses.map((c) => [c.level, c.weightedPoints]), [["A", 18], ["A+", null], [null, null]]);
+  // Boundaries: 50 is D (6), 49.99 is F.
+  assert.equal(buildFinalSpi([{ name: "A", weight: 1 }], [{ course: "A", held: true, attempted: true, scorePct: 50 }]).courses[0]!.level, "D");
+  assert.equal(buildFinalSpi([{ name: "A", weight: 1 }], [{ course: "A", held: true, attempted: true, scorePct: 49.9 }]).status, "on_hold");
+  // Result still awaited: not counted, no SPI from it alone.
+  assert.equal(buildFinalSpi([{ name: "A", weight: 1 }], [{ course: "A", held: false, attempted: true, scorePct: null }]).status, "no_fsa");
+});
+
+test("FSA-only SPI CSV: one row per student, values with commas quoted", () => {
+  const r = buildFinalSpi([{ name: "A, B", weight: 2 }], [{ course: "A, B", held: true, attempted: true, scorePct: 45 }]);
+  const csv = finalSpiCsv({ college: "X", batch: "X Batch -1", semester: "Semester 3" }, [{ student: "s1", result: r }]);
+  const lines = csv.replace(/^\uFEFF/, "").split("\r\n");
+  assert.equal(lines.length, 2);
+  assert.ok(lines[1]!.startsWith("X,X Batch -1,Semester 3,s1,on_hold,0,0,2,"));
+  assert.ok(lines[1]!.includes('"A, B (F)"'));
+});

@@ -104,6 +104,20 @@ export interface StudentScorecard {
   semesters?: { semester: string; start: string | null; end: string | null; ended: boolean }[];
   /** The student's college takes Skill Assessments (any mapped course), so a semester without any yet shows them as Awaited. */
   skillAssessmentsAtCollege?: boolean;
+  /** SPI from the Final Skill Assessment only, generated from Admin → Final SPI for this semester (api-server fsaOnlySpi.ts). */
+  finalSpi?: FinalSpiData;
+}
+
+type FinalLevel = SkillLevel | "Ab";
+
+interface FinalSpiData {
+  status: "spi" | "on_hold" | "no_fsa";
+  /** Shown only when status is "spi". */
+  spi: number | null;
+  totalWeightedPoints: number;
+  totalWeight: number;
+  courses: { name: string; weight: number | null; final: FinalPart | null; level: FinalLevel | null; points: number | null; weightedPoints: number | null }[];
+  skillDebt: { name: string; level: "F" | "Ab" }[];
 }
 
 /**
@@ -880,6 +894,236 @@ function SpiGuide({ data, onClose }: { data: StudentScorecard; onClose: () => vo
 }
 
 /* ------------------------------------------------------------------ */
+/*  Final SPI from the Final Skill Assessment only (Admin → Final SPI) */
+/*  No attendance, quizzes, Current Status or Needs Attention.        */
+/*  Skill Debt (F / Ab): SPI on hold, no Points × Credits or total.  */
+/* ------------------------------------------------------------------ */
+const LEVEL_TONE: Record<FinalLevel, string> = {
+  "A+": "bg-[#DCFCE7] text-[#166534]",
+  A: "bg-[#DCFCE7] text-[#166534]",
+  B: "bg-[#E0EAFF] text-[#1E40AF]",
+  C: "bg-[#E0EAFF] text-[#1E40AF]",
+  D: "bg-[#FEF3C7] text-[#92400E]",
+  F: "bg-[#FFE4E6] text-[#9F1239]",
+  Ab: "bg-[#FFE4E6] text-[#9F1239]",
+};
+
+function LevelChip({ level }: { level: FinalLevel }) {
+  return <span className={`inline-grid h-6 min-w-[34px] place-items-center rounded-[7px] px-1.5 text-xs font-bold ${LEVEL_TONE[level]}`}>{level}</span>;
+}
+
+function Gauge({ value, children }: { value: number | null; children: ReactNode }) {
+  const fill = value == null ? 0 : Math.max(0, Math.min(10, value)) * 10;
+  return (
+    <div className="relative mx-auto mt-2 h-[106px] w-[200px]">
+      <svg width="200" height="106" viewBox="0 0 200 106" aria-hidden>
+        <path d="M 16 98 A 84 84 0 0 1 184 98" fill="none" stroke="#EEF2F8" strokeWidth="14" strokeLinecap="round" />
+        {value != null && <path d="M 16 98 A 84 84 0 0 1 184 98" fill="none" stroke="#2563EB" strokeWidth="14" strokeLinecap="round" pathLength={100} strokeDasharray={`${fill} 100`} />}
+      </svg>
+      <div className="absolute inset-x-0 bottom-0.5 text-center">{children}</div>
+    </div>
+  );
+}
+
+function FinalSpiCard({ fs }: { fs: FinalSpiData }) {
+  const clear = fs.status === "spi";
+  const levels = (["A+", "A", "B", "C", "D"] as FinalLevel[])
+    .map((l) => [l, fs.courses.filter((c) => c.level === l).length] as const)
+    .filter(([, n]) => n > 0);
+  const gauge =
+    fs.status === "spi" ? (
+      <Gauge value={fs.spi}>
+        <p className="text-[34px] font-extrabold tabular-nums text-[#0B1F4D]">
+          {fs.spi!.toFixed(2)} <small className="text-[13px] font-medium text-[#6B7280]">/ 10</small>
+        </p>
+      </Gauge>
+    ) : (
+      <Gauge value={null}>
+        <p className="text-[28px] font-extrabold text-[#B45309]">{fs.status === "no_fsa" ? "Not available" : "On hold"}</p>
+      </Gauge>
+    );
+  const caption =
+    fs.status === "spi" ? `${fs.totalWeightedPoints} ÷ ${fs.totalWeight} credits` : fs.status === "no_fsa" ? "No Final Skill Assessment written" : "Clear your Skill Debt to get your SPI";
+  return (
+    <Card className={clear ? "md:col-span-2" : ""}>
+      <div className={clear ? "grid items-center gap-6 sm:grid-cols-[240px_1fr]" : ""}>
+        <div>
+          <CardTitle icon={ICONS.chart}>Your SPI Score</CardTitle>
+          {gauge}
+          <p className="mt-2 text-center text-xs text-[#6B7280]">{caption}</p>
+        </div>
+        {clear && (
+          <div className="grid gap-3">
+            <div className="flex flex-wrap gap-2.5">
+              {levels.map(([l, n]) => (
+                <span key={l} className="inline-flex items-center gap-2 rounded-xl border border-[#E6ECF5] px-3 py-2">
+                  <LevelChip level={l} />
+                  <b className="text-[15px] text-[#0B1F4D]">{n}</b>
+                  <span className="text-xs text-[#6B7280]">{n === 1 ? "course" : "courses"}</span>
+                </span>
+              ))}
+            </div>
+            <Tag tone="green" className="justify-self-start !px-3 !py-1 !text-[13px]">No Skill Debt</Tag>
+          </div>
+        )}
+      </div>
+    </Card>
+  );
+}
+
+function SkillDebtCard({ fs }: { fs: FinalSpiData }) {
+  return (
+    <Card className="!border-[#FECDD3] !bg-[#FFF1F2]">
+      <CardTitle icon={ICONS.shield} color="#9F1239">
+        <span className="text-[#9F1239]">Skill Debt</span>
+      </CardTitle>
+      <p className="mt-3 text-[34px] font-extrabold leading-none text-[#BE123C]">{plural(fs.skillDebt.length, "course", "courses")}</p>
+      <ul className="mt-3.5 grid gap-1.5">
+        {fs.skillDebt.map((d) => (
+          <li key={d.name} className="flex items-center gap-2 text-[12.5px] text-[#0B1F4D]">
+            <LevelChip level={d.level} />
+            {d.name}
+          </li>
+        ))}
+      </ul>
+      <p className="mt-3 text-xs text-[#881337]">Re-attempt the Final Skill Assessment and score 50% or more to clear it.</p>
+    </Card>
+  );
+}
+
+function FinalScoreCell({ part }: { part: FinalPart | null }) {
+  if (!part) return <span className="font-semibold text-[#94A3B8]" aria-label="No Final Skill Assessment">—</span>;
+  if (part.state === "absent") return <Chip tone="red">Absent</Chip>;
+  if (part.state === "awaited" || part.scorePct == null) return <Chip tone="purple">Awaited</Chip>;
+  return <b className="text-[13.5px] font-semibold text-[#0B1F4D]">{part.scorePct}%</b>;
+}
+
+function FinalCourseTable({ fs, onOpenGuide }: { fs: FinalSpiData; onOpenGuide: () => void }) {
+  // With Skill Debt the SPI is on hold: no Points × Credits or total, so the number can't be worked out on the page.
+  const showCalc = fs.status === "spi";
+  const th = "bg-[#EAF1FF] px-2.5 py-[9px] text-center text-[11.5px] font-semibold leading-tight text-[#0B1F4D]";
+  const group = "bg-[#DCE6FB] px-2.5 py-2 text-xs font-bold text-[#0B1F4D]";
+  const sep = "border-l border-[#C9D7F5]";
+  const td = "border-t border-[#F1F4F9] px-2.5 py-2.5 text-center align-middle";
+  const sub = "mt-0.5 block text-[10.5px] font-semibold text-[#2563EB]";
+  return (
+    <Card>
+      <CardTitle icon={ICONS.book}>
+        <span className="text-[15px]">{showCalc ? "Course-wise SPI" : "Course-wise Result"}</span>
+      </CardTitle>
+      <div className="mt-3 overflow-x-auto rounded-xl border border-[#E6ECF5]">
+        <table className="w-full min-w-[720px] border-collapse text-[12.5px] tabular-nums">
+          <thead>
+            <tr>
+              <th colSpan={2} className="bg-[#DCE6FB]" />
+              <th className={`${group} ${sep}`}>Final Skill Assessment<span className={sub}>100%</span></th>
+              <th colSpan={showCalc ? 4 : 3} className={`${group} ${sep}`}>{showCalc ? "SPI Calculation" : "Course Result"}</th>
+            </tr>
+            <tr>
+              <th className={th}>#</th>
+              <th className={`${th} !text-left`}>Course</th>
+              <th className={`${th} ${sep}`}>Score</th>
+              <th className={`${th} ${sep}`}>Level</th>
+              <th className={th}>Points</th>
+              <th className={th}>Course Weight<span className={sub}>credits</span></th>
+              {showCalc && <th className={th}>Points × Credits</th>}
+            </tr>
+          </thead>
+          <tbody>
+            {fs.courses.map((c, i) => (
+              <tr key={c.name}>
+                <td className={td}>{i + 1}</td>
+                <td className={`${td} !text-left font-medium text-[#0B1F4D]`}>{c.name}</td>
+                <td className={`${td} ${sep}`}><FinalScoreCell part={c.final} /></td>
+                <td className={`${td} ${sep}`}>{c.level ? <LevelChip level={c.level} /> : <span className="text-[#94A3B8]">—</span>}</td>
+                <td className={td}><b className="text-[#0B1F4D]">{c.points ?? "—"}</b></td>
+                <td className={td}>
+                  {c.weight == null ? <span className="text-[#94A3B8]">—</span> : <span className="inline-grid h-6 min-w-[26px] place-items-center rounded-[7px] bg-[#EAF1FF] px-1.5 font-bold text-[#2563EB]">{c.weight}</span>}
+                </td>
+                {showCalc && <td className={td}><b className="text-[#0B1F4D]">{c.weightedPoints ?? "—"}</b></td>}
+              </tr>
+            ))}
+            {showCalc && (
+              <tr className="bg-[#F8FAFF] font-bold text-[#0B1F4D]">
+                <td className={`${td} !text-right`} colSpan={5}>Total</td>
+                <td className={td}>{fs.totalWeight}</td>
+                <td className={td}>{fs.totalWeightedPoints}</td>
+              </tr>
+            )}
+          </tbody>
+        </table>
+      </div>
+      <div className="mt-3.5 flex flex-wrap items-center gap-3">
+        {fs.status === "spi" && (
+          <p className="rounded-[10px] bg-[#2563EB] px-3.5 py-2.5 text-[15px] font-bold text-white">
+            SPI = Σ (Points × Credits) ÷ Σ Credits = {fs.totalWeightedPoints} ÷ {fs.totalWeight} = {fs.spi!.toFixed(2)}
+          </p>
+        )}
+        {fs.status === "on_hold" && (
+          <p className="rounded-[10px] bg-[#FEF3C7] px-3.5 py-2.5 text-[15px] font-bold text-[#92400E]">SPI on hold: {plural(fs.skillDebt.length, "Skill Debt course", "Skill Debt courses")}</p>
+        )}
+        <button type="button" onClick={onOpenGuide} className="inline-flex items-center gap-1.5 text-[13px] font-semibold text-[#2563EB] underline underline-offset-[3px]">
+          <Icon d={ICONS.info} className="!h-4 !w-4" />
+          How SPI Score works
+        </button>
+      </div>
+    </Card>
+  );
+}
+
+/** "How SPI Score works" for the Final-only semester: Final 100%, levels and points, the SPI and Skill Debt. */
+function FinalSpiGuide({ onClose }: { onClose: () => void }) {
+  const box = "rounded-[10px] bg-[#F3F7FE] px-3 py-2.5 text-[12.5px] text-[#0B1F4D]";
+  const label = "mb-[3px] block text-[10.5px] font-semibold uppercase tracking-[0.04em] text-[#6B7280]";
+  const h3 = "mb-3 flex items-center gap-2.5 text-base font-bold text-[#0B1F4D]";
+  return (
+    <Overlay onClose={onClose} className="place-items-center p-4">
+      <div className="grid max-h-[88vh] w-full max-w-[680px] animate-page-in grid-rows-[auto_minmax(0,1fr)] overflow-hidden rounded-[18px] bg-white shadow-[0_24px_60px_rgba(11,31,77,0.25)]">
+        <div className="flex items-center gap-3 border-b border-[#E6ECF5] px-[22px] py-[18px]">
+          <span className="text-[#2563EB]"><Icon d={ICONS.doc} className="!h-6 !w-6" /></span>
+          <div>
+            <h2 className="text-lg font-bold text-[#0B1F4D]">How SPI Score works</h2>
+            <p className="mt-0.5 text-xs text-[#6B7280]">This semester's SPI is based on the Final Skill Assessment only.</p>
+          </div>
+          <CloseButton onClose={onClose} />
+        </div>
+        <div className="overflow-y-auto px-[22px] pb-8 pt-1.5">
+          <section className="border-b border-[#E6ECF5] py-5">
+            <h3 className={h3}><span className="text-[#2563EB]"><Icon d={ICONS.calc} /></span>SPI Calculation</h3>
+            <div className="grid gap-2 tabular-nums">
+              <div className={box}><span className={label}>Step 1 · Course</span>Final Skill Assessment score (100%) → Level and Points</div>
+              <div className={box}><span className={label}>Step 2 · SPI</span>Σ (Points × Course Weight) ÷ Σ Course Weights</div>
+            </div>
+          </section>
+          <section className="border-b border-[#E6ECF5] py-5">
+            <h3 className={h3}><span className="text-[#2563EB]"><Icon d={ICONS.trophy} /></span>Skill Level &amp; Points</h3>
+            <table className="w-full border-collapse text-[12.5px]">
+              <tbody>
+                {LEVEL_ROWS.map(([level, range, points]) => (
+                  <tr key={level}>
+                    <td className="w-[70px] border-b border-[#F1F4F9] px-2 py-[7px]"><LevelChip level={level as FinalLevel} /></td>
+                    <td className="border-b border-[#F1F4F9] px-2 py-[7px]">{range}</td>
+                    <td className="border-b border-[#F1F4F9] px-2 py-[7px] text-right font-semibold text-[#0B1F4D]">{points} points</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </section>
+          <section className="py-5">
+            <h3 className={h3}><span className="text-[#E11D48]"><Icon d={ICONS.shield} /></span>Skill Debt</h3>
+            <ul className="grid list-disc gap-1.5 pl-5 text-[12.5px]">
+              <li>F (below 50%) or Ab (absent) in a course is a Skill Debt.</li>
+              <li>With a Skill Debt your SPI is on hold.</li>
+              <li>Re-attempt the Final Skill Assessment and score 50% or more to clear it.</li>
+            </ul>
+          </section>
+        </div>
+      </div>
+    </Overlay>
+  );
+}
+
+/* ------------------------------------------------------------------ */
 /*  Page                                                              */
 /* ------------------------------------------------------------------ */
 /** `studentId` is set on the student's own report link; it shows "Raise a query". */
@@ -891,7 +1135,8 @@ export default function StudentReportView({ data, studentId, onSemester, updatin
   const [attentionOpen, setAttentionOpen] = useState(false);
   const [guideOpen, setGuideOpen] = useState(false);
   const [queryOpen, setQueryOpen] = useState(false);
-  const midSemester = !spiReady(data);
+  const fs = data.finalSpi;
+  const midSemester = !fs && !spiReady(data);
   const ended = data.semesterStatus === "ended";
   const canQuery = FEATURES.raiseQuery && Boolean(studentId) && data.courses.length > 0 && !ended;
   return (
@@ -911,22 +1156,38 @@ export default function StudentReportView({ data, studentId, onSemester, updatin
           </div>
         </header>
 
-        {SHOW_DATA_FIX_NOTE && (
+        {SHOW_DATA_FIX_NOTE && !fs && (
           <p className="flex items-start gap-[7px] justify-self-start rounded-lg bg-[#EAF1FF] px-2.5 py-1.5 text-[11.5px] text-[#0B1F4D] sm:items-center">
             <span className="shrink-0 text-[#2563EB]"><Icon d={ICONS.info} className="!h-[15px] !w-[15px]" /></span>
             {DATA_FIX_NOTE_TEXT}
           </p>
         )}
 
-        <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-[1.15fr_1fr_1fr]">
-          <SpiCard data={data} />
-          <AttendanceCard attendance={data.attendance} />
-          <NeedsAttentionCard data={data} onOpen={() => setAttentionOpen(true)} />
-        </div>
+        {fs ? (
+          <>
+            <p className="flex items-center gap-[7px] justify-self-start rounded-lg bg-[#EAF1FF] px-2.5 py-1.5 text-[12px] text-[#0B1F4D]">
+              <span className="shrink-0 text-[#2563EB]"><Icon d={ICONS.info} className="!h-[15px] !w-[15px]" /></span>
+              This semester's SPI is based on the Final Skill Assessment only.
+            </p>
+            <div className="grid gap-4 md:grid-cols-2">
+              <FinalSpiCard fs={fs} />
+              {fs.skillDebt.length > 0 && <SkillDebtCard fs={fs} />}
+            </div>
+            <FinalCourseTable fs={fs} onOpenGuide={() => setGuideOpen(true)} />
+          </>
+        ) : (
+          <>
+            <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-[1.15fr_1fr_1fr]">
+              <SpiCard data={data} />
+              <AttendanceCard attendance={data.attendance} />
+              <NeedsAttentionCard data={data} onOpen={() => setAttentionOpen(true)} />
+            </div>
 
-        <CourseTable data={data} onOpenGuide={() => setGuideOpen(true)} />
+            <CourseTable data={data} onOpenGuide={() => setGuideOpen(true)} />
 
-        <CurrentStatus data={data} />
+            <CurrentStatus data={data} />
+          </>
+        )}
       </main>
 
       {/* Floating, so it is visible without scrolling; the bottom padding keeps it off the last table row. */}
@@ -942,7 +1203,7 @@ export default function StudentReportView({ data, studentId, onSemester, updatin
       )}
 
       {attentionOpen && <NeedsAttentionDialog data={data} onClose={() => setAttentionOpen(false)} />}
-      {guideOpen && <SpiGuide data={data} onClose={() => setGuideOpen(false)} />}
+      {guideOpen && (fs ? <FinalSpiGuide onClose={() => setGuideOpen(false)} /> : <SpiGuide data={data} onClose={() => setGuideOpen(false)} />)}
       {queryOpen && studentId && (
         <RaiseQueryForm
           studentId={studentId}

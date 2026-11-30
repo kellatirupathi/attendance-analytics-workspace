@@ -26,7 +26,8 @@
     "search:instructor": "pnpm run build && node --enable-source-maps ./dist/search-instructor-by-name.mjs",
     "backfill:mark-historical-approved": "pnpm run build && node --enable-source-maps ./dist/backfill-mark-historical-incentives-approved.mjs",
     "mark:confirmed-backup-instructors": "pnpm run build && node --enable-source-maps ./dist/mark-confirmed-backup-instructors.mjs",
-    "sync:reports": "node --enable-source-maps ./dist/sync-reports.mjs"
+    "sync:reports": "node --enable-source-maps ./dist/sync-reports.mjs",
+    "spi:final": "pnpm run build && node --enable-source-maps ./dist/generate-final-spi.mjs"
   },
   "dependencies": {
     "@aws-sdk/client-s3": "^3.1161.0",
