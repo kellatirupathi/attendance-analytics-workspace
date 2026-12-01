@@ -13,7 +13,7 @@
  *                  interim score and SPI = the average over the group's students; "≥ 70%" = students with a score ≥ 70.
  * No imports with side effects, so it can be tested on its own.
  */
-import { batchOf, directoryRows, matches, plain, scoreAverage, subjectSet, type DirectoryCourse, type DirectoryFilter, type DirectoryPart, type DirectoryRow, type DirectoryStudent } from "./directoryReportModel.js";
+import { batchOf, directoryRows, matches, plain, scoreAverage, subjectSet, type DirectoryCourse, type DirectoryFilter, type DirectoryPart, type DirectoryRow, type DirectoryStudent, type FinalSpiBrief } from "./directoryReportModel.js";
 
 export type SpiUpTo = "cq" | "cqmq" | "cqmqsa" | "all";
 export const SPI_UP_TO: SpiUpTo[] = ["cq", "cqmq", "cqmqsa", "all"];
@@ -62,13 +62,18 @@ export function levelOf(score: number): { level: "A+" | "A" | "B" | "C" | "D" | 
   return { level: "F", points: 0 };
 }
 
-export interface SpiStudentRow extends Pick<DirectoryRow, "studentId" | "name" | "college" | "batch" | "semester" | "section" | "classroom" | "module" | "skill" | "ended"> {
+export interface SpiStudentRow extends Pick<DirectoryRow, "studentId" | "name" | "college" | "batch" | "semester" | "section" | "classroom" | "module" | "skill" | "fsa" | "fsaAbsent" | "ended"> {
   parts: DirectoryRow["parts"];
   /** Interim score (0–100) and interim SPI (0–10); null with no scored course. */
   score: number | null;
   spi: number | null;
   level: string | null;
+  /** Published Final SPI of this semester; null until published. */
+  finalSpi: FinalSpiBrief | null;
 }
+
+/** A course for the "All (with FSA)" score: absent from the Final counts 0, like a missed quiz. */
+const withFsa = (c: DirectoryCourse): DirectoryCourse => (c.fsaAbsent ? { ...c, fsa: { avgPct: 0, total: 1 } } : c);
 
 /** Every student in the filters with their interim score and SPI (score bounds applied). */
 export function spiStudents(students: DirectoryStudent[], f: SpiFilter): SpiStudentRow[] {
@@ -80,7 +85,7 @@ export function spiStudents(students: DirectoryStudent[], f: SpiFilter): SpiStud
   kept.forEach((s, i) => {
     const row = rows[i]!;
     const courses = subjects ? s.courses.filter((c) => subjects.has(plain(c.name))) : s.courses;
-    const scores = courses.map((c) => courseScore(c, upTo)).filter((v): v is number => v != null);
+    const scores = courses.map((c) => courseScore(upTo === "all" ? withFsa(c) : c, upTo)).filter((v): v is number => v != null);
     const score = scores.length ? r1(scores.reduce((a, v) => a + v, 0) / scores.length) : null;
     const spi = scores.length ? r2(scores.reduce((a, v) => a + levelOf(v).points, 0) / scores.length) : null;
     const lo = f.scoreMin ?? 0;
@@ -90,7 +95,7 @@ export function spiStudents(students: DirectoryStudent[], f: SpiFilter): SpiStud
     }
     out.push({
       studentId: row.studentId, name: row.name, college: row.college, batch: batchOf(s), semester: row.semester, section: row.section,
-      classroom: row.classroom, module: row.module, skill: row.skill, parts: row.parts,
+      classroom: row.classroom, module: row.module, skill: row.skill, fsa: row.fsa, fsaAbsent: row.fsaAbsent, parts: row.parts, finalSpi: row.finalSpi,
       ...(row.ended ? { ended: true } : {}),
       score, spi, level: score == null ? null : levelOf(score).level,
     });
@@ -110,8 +115,13 @@ export interface SpiGroupRow {
   classroom: number | null;
   module: number | null;
   skill: number | null;
+  /** Final Skill Assessment: average of the written course scores (absent left out). */
+  fsa: number | null;
   score: number | null;
   spi: number | null;
+  /** Students with a published Final SPI, and the average Final SPI of those who got one (on hold left out). */
+  finalStudents: number;
+  finalSpi: number | null;
   /** Students with a score ≥ SPI_TARGET, and their share of the group's students. */
   atTarget: number;
   atTargetPct: number | null;
@@ -119,6 +129,8 @@ export interface SpiGroupRow {
 
 const mean = (values: number[], round: (v: number) => number) => (values.length ? round(values.reduce((a, v) => a + v, 0) / values.length) : null);
 const share = (n: number, of: number) => (of > 0 ? r1((n * 100) / of) : null);
+const finalSpis = (list: SpiStudentRow[]) =>
+  list.map((r) => (r.finalSpi?.status === "spi" ? r.finalSpi.spi : null)).filter((v): v is number => v != null);
 
 /** College, batch or section rows (the most common semester of a batch or section is shown). */
 export function spiGroups(rows: SpiStudentRow[], grain: Exclude<SpiGrain, "student">): SpiGroupRow[] {
@@ -128,7 +140,7 @@ export function spiGroups(rows: SpiStudentRow[], grain: Exclude<SpiGrain, "stude
     (by.get(key) ?? by.set(key, []).get(key)!).push(r);
   }
   return [...by.entries()].map(([key, list]) => {
-    const t = { cqSum: 0, cqCount: 0, mqSum: 0, mqCount: 0, saSum: 0, saCount: 0 };
+    const t = { cqSum: 0, cqCount: 0, mqSum: 0, mqCount: 0, saSum: 0, saCount: 0, fsaSum: 0, fsaCount: 0 };
     for (const r of list) for (const k of Object.keys(t) as (keyof typeof t)[]) t[k] += r.parts[k];
     const sems = new Map<string, number>();
     for (const r of list) sems.set(r.semester ?? "", (sems.get(r.semester ?? "") ?? 0) + 1);
@@ -145,6 +157,9 @@ export function spiGroups(rows: SpiStudentRow[], grain: Exclude<SpiGrain, "stude
       classroom: scoreAverage(t.cqSum, t.cqCount),
       module: scoreAverage(t.mqSum, t.mqCount),
       skill: scoreAverage(t.saSum, t.saCount),
+      fsa: scoreAverage(t.fsaSum, t.fsaCount),
+      finalStudents: list.filter((r) => r.finalSpi).length,
+      finalSpi: mean(finalSpis(list), r2),
       score: mean(list.map((r) => r.score).filter((v): v is number => v != null), r1),
       spi: mean(list.map((r) => r.spi).filter((v): v is number => v != null), r2),
       atTarget,
@@ -164,6 +179,11 @@ export interface SpiSummary {
   atTargetPct: number | null;
   /** True when "All (with FSA)" can be picked: some report in the filters has a Final Skill Assessment score. */
   fsaAvailable: boolean;
+  /** Final Skill Assessment average of the students shown (written course scores; absent left out). */
+  fsa: number | null;
+  /** Students shown with a published Final SPI, and their average Final SPI (on hold left out). */
+  finalStudents: number;
+  finalSpi: number | null;
 }
 
 export function spiSummary(rows: SpiStudentRow[], allRows: SpiStudentRow[]): SpiSummary {
@@ -175,18 +195,22 @@ export function spiSummary(rows: SpiStudentRow[], allRows: SpiStudentRow[]): Spi
     spi: mean(rows.map((r) => r.spi).filter((v): v is number => v != null), r2),
     atTarget,
     atTargetPct: share(atTarget, allRows.length),
-    fsaAvailable: false,
+    fsaAvailable: allRows.some((r) => r.parts.fsaCount > 0 || r.fsaAbsent > 0),
+    fsa: scoreAverage(rows.reduce((a, r) => a + r.parts.fsaSum, 0), rows.reduce((a, r) => a + r.parts.fsaCount, 0)),
+    finalStudents: rows.filter((r) => r.finalSpi).length,
+    finalSpi: mean(finalSpis(rows), r2),
   };
 }
 
 type SortValue = string | number | null;
 const GROUP_SORT: Record<string, (r: SpiGroupRow) => SortValue> = {
   college: (r) => r.college, batch: (r) => r.batch, semester: (r) => r.semester, section: (r) => r.section, students: (r) => r.students,
-  classroom: (r) => r.classroom, module: (r) => r.module, skill: (r) => r.skill, score: (r) => r.score, spi: (r) => r.spi, atTarget: (r) => r.atTarget,
+  classroom: (r) => r.classroom, module: (r) => r.module, skill: (r) => r.skill, fsa: (r) => r.fsa, score: (r) => r.score, spi: (r) => r.spi, finalSpi: (r) => r.finalSpi, atTarget: (r) => r.atTarget,
 };
 const STUDENT_SORT: Record<string, (r: SpiStudentRow) => SortValue> = {
   name: (r) => r.name?.trim() || null, college: (r) => r.college, batch: (r) => r.batch, section: (r) => r.section,
-  classroom: (r) => r.classroom, module: (r) => r.module, skill: (r) => r.skill, score: (r) => r.score, spi: (r) => r.spi, level: (r) => r.score,
+  classroom: (r) => r.classroom, module: (r) => r.module, skill: (r) => r.skill, fsa: (r) => r.fsa, score: (r) => r.score, spi: (r) => r.spi, level: (r) => r.score,
+  finalSpi: (r) => (r.finalSpi?.status === "spi" ? r.finalSpi.spi : null),
 };
 
 /** Blanks last in either direction; ties by college, then the row's name or key. */

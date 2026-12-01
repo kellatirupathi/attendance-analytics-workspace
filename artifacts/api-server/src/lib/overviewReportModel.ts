@@ -5,7 +5,8 @@
  *    report's tier, from the student's weakest course.
  *  - Quiz and Skill Assessment averages (Method A): the simple average of the course scores, each student × course with
  *    one held counting once, as the Student Directory and Assessments.
- *  - No SPI figures: the SPI waits for the Final Skill Assessment ("Coming soon" on every page).
+ *  - Final Skill Assessment average: the same simple average over the written course FSA scores (absent left out).
+ *  - No SPI figures here: the Final SPI shows on the Student Directory and SPI Record once published.
  * Pure functions; the route filters by the user's scope and sends the result.
  */
 import { matches, overallAttendance, plain, scoreAverage, subjectSet, type DirectoryCourse, type DirectoryFilter, type DirectoryPart, type DirectoryStudent, type ReportTier } from "./directoryReportModel.js";
@@ -15,6 +16,8 @@ export interface AssessmentAverages {
   classroom: number | null;
   module: number | null;
   skill: number | null;
+  /** Final Skill Assessment: average of the written course scores (absent left out). */
+  final: number | null;
 }
 
 export interface OverviewRank extends AssessmentAverages {
@@ -61,6 +64,7 @@ class Acc {
   cq = [0, 0];
   mq = [0, 0];
   sa = [0, 0];
+  fsa = [0, 0];
   addPart(sum: number[], p: DirectoryPart | null) {
     if (p && p.total > 0) {
       sum[0] += p.avgPct;
@@ -71,9 +75,10 @@ class Acc {
     this.addPart(this.cq, c.classroom);
     this.addPart(this.mq, c.module);
     this.addPart(this.sa, c.skill);
+    this.addPart(this.fsa, c.fsa ?? null);
   }
   averages(): AssessmentAverages {
-    return { classroom: scoreAverage(this.cq[0]!, this.cq[1]!), module: scoreAverage(this.mq[0]!, this.mq[1]!), skill: scoreAverage(this.sa[0]!, this.sa[1]!) };
+    return { classroom: scoreAverage(this.cq[0]!, this.cq[1]!), module: scoreAverage(this.mq[0]!, this.mq[1]!), skill: scoreAverage(this.sa[0]!, this.sa[1]!), final: scoreAverage(this.fsa[0]!, this.fsa[1]!) };
   }
   attendance(): number | null {
     return overallAttendance([{ attPresent: this.present, attHeld: this.held }]);

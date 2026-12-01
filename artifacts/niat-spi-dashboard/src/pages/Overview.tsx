@@ -40,9 +40,10 @@ const QUIZ_METRICS = [
   ["classroom", "Classroom"],
   ["module", "Module"],
   ["skill", "Skill"],
+  ["final", "FSA"],
 ] as const;
 type QuizMetric = (typeof QUIZ_METRICS)[number][0];
-const QUIZ_NAME: Record<QuizMetric, string> = { classroom: "Classroom Quiz", module: "Module Quiz", skill: "Skill Assessment" };
+const QUIZ_NAME: Record<QuizMetric, string> = { classroom: "Classroom Quiz", module: "Module Quiz", skill: "Skill Assessment", final: "Final Skill Assessment" };
 
 function Card({ title, right, children, footer, className }: { title: string; right?: ReactNode; children: ReactNode; footer?: ReactNode; className?: string }) {
   return (
@@ -225,8 +226,8 @@ export default function Overview() {
   const tabTier = TIER_ITEMS.find((x) => x.field === tab)!;
 
   /* ---- assessment cards ---- */
-  const quizRankRows = ranked(groups, (r) => r[quizRank], quizRankOrder, groupName, ` ${QUIZ_NAME[quizRank]} avg`);
-  const quizSubjectRows = ranked(o?.subjects ?? [], (r) => r[quizSubject], quizSubjectOrder, (r) => r.name, ` ${QUIZ_NAME[quizSubject]} avg`);
+  const quizRankRows = ranked(groups, (r) => r[quizRank] ?? null, quizRankOrder, groupName, ` ${QUIZ_NAME[quizRank]} avg`);
+  const quizSubjectRows = ranked(o?.subjects ?? [], (r) => r[quizSubject] ?? null, quizSubjectOrder, (r) => r.name, ` ${QUIZ_NAME[quizSubject]} avg`);
 
   const exportOverview = () => {
     if (!o) return;
@@ -241,7 +242,8 @@ export default function Overview() {
       ["Classroom Quiz avg %", o.assessment.classroom ?? ""],
       ["Module Quiz avg %", o.assessment.module ?? ""],
       ["Skill Assessment avg %", o.assessment.skill ?? ""],
-      ...o.colleges.map((c) => [`College: ${c.name}`, `${c.students} students; attendance ${c.attendance ?? "–"}%; Classroom Quiz ${c.classroom ?? "–"}%; Module Quiz ${c.module ?? "–"}%; Skill Assessment ${c.skill ?? "–"}%`]),
+      ["Final Skill Assessment avg %", o.assessment.final ?? ""],
+      ...o.colleges.map((c) => [`College: ${c.name}`, `${c.students} students; attendance ${c.attendance ?? "–"}%; Classroom Quiz ${c.classroom ?? "–"}%; Module Quiz ${c.module ?? "–"}%; Skill Assessment ${c.skill ?? "–"}%; Final Skill Assessment ${c.final ?? "–"}%`]),
     ];
     exportCsv("overview.csv", ["Measure", "Value"], rows);
   };
@@ -406,7 +408,7 @@ export default function Overview() {
               <Kpi label="Classroom Quiz avg" value={pct(o?.assessment.classroom)} loading={loading} href="/dashboard/assessments?type=cq" />
               <Kpi label="Module Quiz avg" value={pct(o?.assessment.module)} loading={loading} href="/dashboard/assessments?type=mq" />
               <Kpi label="Skill Assessment avg" value={pct(o?.assessment.skill)} loading={loading} href="/dashboard/assessments?type=skill" />
-              <SoonKpi label="FSA avg" />
+              {o?.assessment.final != null ? <Kpi label="FSA avg" value={pct(o.assessment.final)} loading={loading} /> : <SoonKpi label="FSA avg" />}
               <SoonKpi label="SPI" />
             </div>
 

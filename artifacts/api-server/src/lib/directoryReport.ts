@@ -3,7 +3,9 @@ import { isExcludedInstitute } from "./excludedInstitutes.js";
 import { createSnapshot } from "./snapshot.js";
 import { savedReportEndedSql, savedReportTrackedSql } from "./reportEnded.js";
 import { PAST_REPORTS_SQL } from "./pastSemesters.js";
-import { hyphenate, shortSection, type AttendanceState, type DirectoryCourse, type DirectoryPart, type DirectoryStudent } from "./directoryReportModel.js";
+import { fsaPart, hyphenate, shortSection, type AttendanceState, type DirectoryCourse, type DirectoryPart, type DirectoryStudent, type FinalSpiBrief } from "./directoryReportModel.js";
+import { methodOfRules } from "./fsaOnlySpi.js";
+import { logger } from "./logger.js";
 
 /**
  * One copy of the saved student reports (spi_report_cache, rebuilt by the report sync), refreshed in the
@@ -25,7 +27,49 @@ interface Row {
   att_present: string | number | null;
   att_held: string | number | null;
   debt: number | string | null;
-  courses: { n?: string; cq?: unknown; mq?: unknown; sa?: unknown; att?: unknown; p?: unknown; h?: unknown; score?: unknown; pts?: unknown; lvl?: unknown }[] | null;
+  courses: { n?: string; cq?: unknown; mq?: unknown; sa?: unknown; fsa?: unknown; att?: unknown; p?: unknown; h?: unknown; score?: unknown; pts?: unknown; lvl?: unknown }[] | null;
+}
+
+interface FinalRow {
+  student_id: string;
+  semester: string;
+  status: string;
+  spi: string | number | null;
+  rules_version: string;
+  courses: { name?: unknown; final?: unknown }[] | null;
+}
+
+/** A published Final SPI and the course FSAs it was worked out from (course name in lower case → the saved FinalPart). */
+interface PublishedFinal {
+  brief: FinalSpiBrief;
+  fsaByCourse: Map<string, unknown>;
+}
+
+const courseKey = (name: unknown) => String(name ?? "").trim().toLowerCase();
+
+const finalKey = (student: string, semester: string | null) => `${student}|${(semester ?? "").trim()}`;
+
+/** The newest published Final SPI of every student × semester (finalSpiStore.ts). Empty when the tables don't exist yet. */
+async function loadPublishedFinals(): Promise<Map<string, PublishedFinal>> {
+  const out = new Map<string, PublishedFinal>();
+  const { rows: exists } = await pool.query<{ ok: boolean }>(
+    "SELECT to_regclass('spi_final_results') IS NOT NULL AND to_regclass('spi_final_runs') IS NOT NULL AS ok",
+  );
+  if (!exists[0]?.ok) return out;
+  const { rows } = await pool.query<FinalRow>(
+    `SELECT DISTINCT ON (r.student_id, TRIM(r.semester)) r.student_id, TRIM(r.semester) AS semester, r.status, r.spi, run.rules_version,
+       (SELECT jsonb_agg(jsonb_build_object('name', c->'name', 'final', c->'final')) FROM jsonb_array_elements(COALESCE(r.result->'courses', '[]'::jsonb)) c) AS courses
+     FROM spi_final_results r JOIN spi_final_runs run ON run.id = r.run_id
+     ORDER BY r.student_id, TRIM(r.semester), run.id DESC`,
+  );
+  for (const r of rows) {
+    const status = r.status === "spi" || r.status === "on_hold" ? r.status : "no_fsa";
+    out.set(finalKey(r.student_id, r.semester), {
+      brief: { status, spi: status === "spi" ? num(r.spi) : null, method: methodOfRules(r.rules_version) },
+      fsaByCourse: new Map((r.courses ?? []).map((c) => [courseKey(c.name), c.final])),
+    });
+  }
+  return out;
 }
 
 const num = (v: unknown): number | null => {
@@ -68,7 +112,7 @@ async function load(): Promise<DirectoryStudent[]> {
         r.report->'attendance'->>'present' AS att_present,
         r.report->'attendance'->>'held' AS att_held,
         jsonb_array_length(COALESCE(r.report->'skillDebt', '[]'::jsonb)) AS debt,
-        COALESCE((SELECT jsonb_agg(jsonb_build_object('n', c->>'name', 'cq', c->'classroom', 'mq', c->'module', 'sa', c->'skillAssessment', 'att', c->'attendancePct', 'p', c->'present', 'h', c->'held', 'score', c->'courseScore', 'pts', c->'points', 'lvl', c->>'level'))
+        COALESCE((SELECT jsonb_agg(jsonb_build_object('n', c->>'name', 'cq', c->'classroom', 'mq', c->'module', 'sa', c->'skillAssessment', 'fsa', c->'finalAssessment', 'att', c->'attendancePct', 'p', c->'present', 'h', c->'held', 'score', c->'courseScore', 'pts', c->'points', 'lvl', c->>'level'))
                   FROM jsonb_array_elements(COALESCE(r.report->'courses', '[]'::jsonb)) c), '[]'::jsonb) AS courses
      FROM ${source}
      ORDER BY ${distinct}, r.built_at DESC`;
@@ -83,13 +127,25 @@ async function load(): Promise<DirectoryStudent[]> {
     // spi_report_history not created yet (fresh database): the live cache alone.
     rows = (await pool.query<Row>(select(REPORTS_CACHE_ONLY))).rows;
   }
+  // A failure here must not empty the directory: pages then show the expected SPI as before.
+  const finals = await loadPublishedFinals().catch((err) => {
+    logger.error({ err }, "Reading published Final SPI for the directory failed");
+    return new Map<string, PublishedFinal>();
+  });
   const out: DirectoryStudent[] = [];
   const all = [...rows.map((r) => ({ r, past: false })), ...pastRows.map((r) => ({ r, past: true }))];
   for (const { r, past } of all) {
     const college = (r.college ?? "").trim();
     if (!college || isExcludedInstitute(college)) continue;
     const state: AttendanceState = r.att_state === "met" ? "met" : r.att_state === "not_met" ? "not_met" : "not_available";
-    const courses: DirectoryCourse[] = (r.courses ?? []).map((c) => ({ name: String(c.n ?? "").trim(), classroom: part(c.cq), module: part(c.mq), skill: part(c.sa), attendancePct: num(c.att), present: num(c.p) ?? 0, held: num(c.h) ?? 0, score: num(c.score), points: num(c.pts), levelF: c.lvl === "F" })).filter((c) => c.name);
+    const published = finals.get(finalKey(r.student_id, r.semester)) ?? null;
+    const courses: DirectoryCourse[] = (r.courses ?? []).map((c) => {
+      // Published batch: the course FSA the Final SPI was worked out from (ended semesters' saved reports are not
+      // rebuilt, so they may not carry it). Otherwise the saved report's own FSA, when it has one.
+      const fsa = fsaPart(published?.fsaByCourse.has(courseKey(c.n)) ? published.fsaByCourse.get(courseKey(c.n)) : c.fsa);
+      return { name: String(c.n ?? "").trim(), classroom: part(c.cq), module: part(c.mq), skill: part(c.sa), fsa: fsa.part, ...(fsa.absent ? { fsaAbsent: true } : {}), attendancePct: num(c.att), present: num(c.p) ?? 0, held: num(c.h) ?? 0, score: num(c.score), points: num(c.pts), levelF: c.lvl === "F" };
+    }).filter((c) => c.name);
+    const finalSpi = published?.brief ?? null;
     out.push({
       studentId: hyphenate(r.student_id),
       name: r.name?.trim() || null,
@@ -107,6 +163,7 @@ async function load(): Promise<DirectoryStudent[]> {
       ...(r.ended ? { ended: true } : {}),
       ...(past ? { past: true } : {}),
       courses,
+      ...(finalSpi ? { finalSpi } : {}),
     });
   }
   return out;
@@ -118,10 +175,21 @@ async function load(): Promise<DirectoryStudent[]> {
  */
 async function lastSyncToken(): Promise<string | null> {
   // The India date is part of it: a semester whose end date passes today moves to the ended choices.
+  // The newest published Final SPI version too, so a Publish shows on every page without waiting for a sync.
   const { rows } = await pool.query<{ t: string | null }>(
-    "SELECT CONCAT(MAX(id)::text, ':', (now() AT TIME ZONE 'Asia/Kolkata')::date::text) AS t FROM spi_report_sync_runs WHERE status = 'success'",
+    `SELECT CONCAT(MAX(id)::text, ':', (now() AT TIME ZONE 'Asia/Kolkata')::date::text) AS t FROM spi_report_sync_runs WHERE status = 'success'`,
   );
-  return rows[0]?.t ?? null;
+  let finalId = "";
+  try {
+    const { rows: f } = await pool.query<{ id: string | null }>(
+      "SELECT CASE WHEN to_regclass('spi_final_runs') IS NULL THEN NULL ELSE (SELECT MAX(id)::text FROM spi_final_runs) END AS id",
+    );
+    finalId = f[0]?.id ?? "";
+  } catch {
+    // Table missing or unreadable: the sync id alone.
+  }
+  const t = rows[0]?.t ?? null;
+  return t == null ? null : `${t}:f${finalId}`;
 }
 
 export const directorySnapshot = createSnapshot<DirectoryStudent[]>("student-directory-reports", load, { token: lastSyncToken });

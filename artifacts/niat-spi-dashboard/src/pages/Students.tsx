@@ -12,6 +12,7 @@ import { AttendanceCaption } from "@/components/AttendanceInfo";
 import { Pill } from "@/components/assessments/quiz/quizParts";
 import { CopyUid } from "@/components/assessments/quiz/CopyUid";
 import { CheckMenu } from "@/components/SpiRecordFilterBar";
+import { FinalSpiCell, FsaCell, spiTone } from "@/components/FinalSpiCells";
 import {
   EndedTag,
   ExportMenu,
@@ -59,8 +60,8 @@ const COLUMNS: { key: string; label: string; align?: "right"; sortable?: boolean
   { key: "classroom", label: "Classroom Quiz avg", align: "right" },
   { key: "module", label: "Module Quiz avg", align: "right" },
   { key: "skill", label: "Skill Assessment avg", align: "right" },
-  { key: "fsa", label: "Final Skill Assessment", align: "right", sortable: false },
-  { key: "spi", label: "Expected SPI", align: "right" },
+  { key: "fsa", label: "Final Skill Assessment", align: "right" },
+  { key: "spi", label: "SPI", align: "right" },
   { key: "report", label: "Report", sortable: false },
 ];
 
@@ -100,14 +101,14 @@ function Score({ value }: { value: number | null }) {
   return <Pill metric="avg" value={value} />;
 }
 
+/** Expected SPI (no Final SPI published yet). */
 function Spi({ value }: { value: number | null }) {
   if (value == null) return <span className="text-slate-400">–</span>;
-  const tone = value >= 7 ? "bg-emerald-50 text-emerald-700" : value >= 4.5 ? "bg-amber-50 text-amber-700" : "bg-red-50 text-red-700";
-  return <span className={cn("inline-block min-w-[3.5rem] rounded-full px-2.5 py-0.5 text-center text-xs font-bold tabular-nums", tone)}>{value.toFixed(2)}</span>;
+  return <span title="Expected SPI" className={cn("inline-block min-w-[3.5rem] rounded-full px-2.5 py-0.5 text-center text-xs font-bold tabular-nums", spiTone(value))}>{value.toFixed(2)}</span>;
 }
 
 /** Tighter cells: eleven columns have to fit next to the sidebar. */
-const cell = "whitespace-nowrap px-2.5 py-2.5 text-sm text-slate-700";
+const cell = "whitespace-nowrap px-2 py-2.5 text-sm text-slate-700";
 const num = `${cell} text-right tabular-nums`;
 /** A % with one decimal, or "–" when there is nothing to average. */
 const pctText = (v: number | null | undefined) => (v == null ? "–" : `${v.toFixed(1)}%`);
@@ -425,8 +426,12 @@ export default function Students() {
         <Kpi label="Classroom Quiz avg" value={pctText(summary?.classroomAvg)} loading={loading} />
         <Kpi label="Module Quiz avg" value={pctText(summary?.moduleAvg)} loading={loading} />
         <Kpi label="Skill Assessment avg" value={pctText(summary?.skillAvg)} loading={loading} />
-        <SoonKpi label="FSA avg" />
-        <SoonKpi label="SPI" />
+        <Kpi label="FSA avg" value={pctText(summary?.fsaAvg)} loading={loading} />
+        {summary?.finalSpiStudents ? (
+          <Kpi label="Final SPI avg" value={summary.finalSpiAvg == null ? "–" : summary.finalSpiAvg.toFixed(2)} tone="main" loading={loading} />
+        ) : (
+          <SoonKpi label="SPI" />
+        )}
       </div>
 
       <section className="relative mt-3 overflow-hidden rounded-xl border border-slate-200 bg-white shadow-sm" aria-label="Students" aria-busy={updating}>
@@ -452,8 +457,8 @@ export default function Students() {
               <Body loading={loading} empty="No students match these filters" colSpan={COLUMNS.length} rowsCount={rows.length}>
                 {rows.map((r: DirectoryRow) => (
                   <tr key={r.studentId} className="hover:bg-slate-50">
-                    <td className={cn(cell, "max-w-[11rem] truncate")} title={`${r.batch} · ${r.college}`}>{r.batch}</td>
-                    <td className={cn(cell, "max-w-[10rem] truncate font-semibold text-slate-900")} title={r.name ?? undefined}>{r.name || "—"}</td>
+                    <td className={cn(cell, "max-w-[8rem] truncate")} title={`${r.batch} · ${r.college}`}>{r.batch}</td>
+                    <td className={cn(cell, "max-w-[9rem] truncate font-semibold text-slate-900")} title={r.name ?? undefined}>{r.name || "—"}</td>
                     <td className={cell}><CopyUid uid={r.studentId} /></td>
                     <td className={cell} title={r.semester ?? undefined}>
                       <span className="inline-flex items-center gap-1.5">
@@ -466,8 +471,8 @@ export default function Students() {
                     <td className={cn(num, dim("classroom"))}><Score value={r.classroom} /></td>
                     <td className={cn(num, dim("module"))}><Score value={r.module} /></td>
                     <td className={cn(num, dim("skill"))}><Score value={r.skill} /></td>
-                    <td className={num}><span className="text-xs font-medium text-slate-400">Coming soon</span></td>
-                    <td className={num}><Spi value={r.spi} /></td>
+                    <td className={num}><FsaCell value={r.fsa} absent={r.fsaAbsent} /></td>
+                    <td className={num}><FinalSpiCell final={r.finalSpi} fallback={<Spi value={r.spi} />} /></td>
                     <td className={cell}>
                       <a href={r.reportPath} target="_blank" rel="noreferrer" className="inline-flex items-center gap-1 font-semibold text-violet-700 hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-violet-600">
                         View <ExternalLink className="h-3.5 w-3.5" aria-hidden="true" />

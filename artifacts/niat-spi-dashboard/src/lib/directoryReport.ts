@@ -50,7 +50,14 @@ export interface DirectoryRow {
   classroom: number | null;
   module: number | null;
   skill: number | null;
+  /** Final Skill Assessment: average of the written course scores; null when none written. */
+  fsa?: number | null;
+  /** Courses whose Final Skill Assessment the student missed (Ab). */
+  fsaAbsent?: number;
+  /** Expected SPI from the report. */
   spi: number | null;
+  /** The published Final SPI; null until published. */
+  finalSpi?: FinalSpiBrief | null;
   attendancePct: number | null;
   eligible: boolean;
   skillDebt: boolean;
@@ -71,6 +78,18 @@ export interface DirectorySummary {
   skillAvg: number | null;
   avgSpi: number | null;
   skillDebt: number;
+  /** Final Skill Assessment: average of the written course scores (absent left out). */
+  fsaAvg?: number | null;
+  /** Students with a published Final SPI, and the average of those who got one. */
+  finalSpiStudents?: number;
+  finalSpiAvg?: number | null;
+}
+
+/** A student's published Final SPI (newest version). The number is sent only when status is "spi". */
+export interface FinalSpiBrief {
+  status: "spi" | "on_hold" | "no_fsa";
+  spi: number | null;
+  method: "fsa_only" | "full";
 }
 
 export interface DirectoryPage {

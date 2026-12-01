@@ -92,7 +92,7 @@ test("attention lists, lowest attendance first, and the scope and subject limits
 
 test("nothing held anywhere: averages are null, never 0; no students: no attendance", () => {
   const o = overviewOf([stu({ studentId: "z", college: "C", attPresent: 0, attHeld: 0, tier: null, courses: [{ name: "M", classroom: part(0, 0), module: null, skill: null, attendancePct: null, present: 0, held: 0, score: null, points: null }] })], {});
-  assert.deepEqual(o.assessment, { classroom: null, module: null, skill: null });
+  assert.deepEqual(o.assessment, { classroom: null, module: null, skill: null, final: null });
   assert.equal(o.summary.avgAttendance, null);
   assert.equal(overviewOf([], {}).summary.avgAttendance, null);
 });

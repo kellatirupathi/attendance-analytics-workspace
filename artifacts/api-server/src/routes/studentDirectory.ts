@@ -4,7 +4,11 @@ import { scopeForSession, type Role } from "../lib/rbac.js";
 import { pageOf, readPageRequest } from "../lib/pagination.js";
 import { spiSharePath } from "../lib/spiToken.js";
 import { directorySnapshot } from "../lib/directoryReport.js";
-import { directoryOptions, directoryRows, sortRows, summarize, type DirectoryFilter, type ReportTier } from "../lib/directoryReportModel.js";
+import { directoryOptions, directoryRows, sortRows, summarize, type DirectoryFilter, type FinalSpiBrief, type ReportTier } from "../lib/directoryReportModel.js";
+
+/** Final SPI for exports: the number, "On hold" / "No FSA" (number hidden), or blank until published. */
+const finalSpiText = (f: FinalSpiBrief | null | undefined) => (!f ? "" : f.status === "spi" ? (f.spi ?? "") : f.status === "on_hold" ? "On hold" : "No FSA");
+const finalBasis = (f: FinalSpiBrief | null | undefined) => (!f ? "" : f.method === "full" ? "Full" : "FSA only");
 import { overviewOf } from "../lib/overviewReportModel.js";
 import { overviewTrendSnapshot } from "../lib/overviewTrend.js";
 import { trendOf } from "../lib/overviewTrendModel.js";
@@ -84,7 +88,7 @@ router.get("/overview", async (req, res): Promise<void> => {
   try {
     const students = await directorySnapshot.get();
     // Kept per copy of the saved reports and per filter (the user's scope is part of the filter).
-    const key = `overview:v3:${directorySnapshot.version()}:${JSON.stringify(filter)}`;
+    const key = `overview:v4:${directorySnapshot.version()}:${JSON.stringify(filter)}`;
     let body = cacheGet<object>(key);
     if (!body) {
       body = overviewOf(students, filter);
@@ -145,8 +149,8 @@ router.get("/export", async (req, res): Promise<void> => {
   if (!filter) return;
   try {
     const rows = sortRows(directoryRows(await directorySnapshot.get(), filter), String(req.query["sort"] ?? "college"), req.query["dir"] === "desc" ? -1 : 1);
-    const header = ["College", "Batch", "Student name", "UUID", "Semester", "Semester status", "Section", "Attendance %", "Classroom Quiz avg %", "Module Quiz avg %", "Skill Assessment avg %", "Expected SPI", "Eligible", "Skill debt"];
-    const lines = rows.map((r) => [r.college, r.batch, r.name, r.studentId, r.semester, r.ended ? "Ended" : "Running", r.section, r.attendancePct, r.classroom, r.module, r.skill, r.spi, r.eligible ? "Yes" : "No", r.skillDebt ? "Yes" : "No"].map(csv).join(","));
+    const header = ["College", "Batch", "Student name", "UUID", "Semester", "Semester status", "Section", "Attendance %", "Classroom Quiz avg %", "Module Quiz avg %", "Skill Assessment avg %", "Final Skill Assessment avg %", "Expected SPI", "Final SPI", "SPI basis", "Eligible", "Skill debt"];
+    const lines = rows.map((r) => [r.college, r.batch, r.name, r.studentId, r.semester, r.ended ? "Ended" : "Running", r.section, r.attendancePct, r.classroom, r.module, r.skill, r.fsa, r.spi, finalSpiText(r.finalSpi), finalBasis(r.finalSpi), r.eligible ? "Yes" : "No", r.skillDebt ? "Yes" : "No"].map(csv).join(","));
     res.setHeader("Content-Type", "text/csv; charset=utf-8");
     res.setHeader("Content-Disposition", 'attachment; filename="student-directory.csv"');
     res.send(`﻿${[header.join(","), ...lines].join("\r\n")}`);
@@ -169,7 +173,7 @@ function readSpiRequest(req: Request, res: Response) {
 /** The view's rows (after search and sort), the cards for the filters, and the total rows. */
 async function spiView(r: NonNullable<ReturnType<typeof readSpiRequest>>) {
   const students = await directorySnapshot.get();
-  const key = `spi-record:v1:${directorySnapshot.version()}:${JSON.stringify(r.spiFilter)}`;
+  const key = `spi-record:v2:${directorySnapshot.version()}:${JSON.stringify(r.spiFilter)}`;
   let base = cacheGet<{ rows: SpiStudentRow[]; all: SpiStudentRow[] }>(key);
   if (!base) {
     const rows = spiStudents(students, r.spiFilter);
@@ -213,11 +217,11 @@ router.get("/spi-record/export", async (req, res): Promise<void> => {
     let header: string[];
     let lines: (string | number | null)[][];
     if (view.student) {
-      header = ["Student name", "UUID", "College", "Batch", "Semester", "Section", "CQ avg %", "MQ avg %", "SA avg %", `Interim score % (${label})`, "Interim SPI (out of 10)", "Interim SPI %", "Level", "Semester status"];
-      lines = view.student.map((s) => [s.name, s.studentId, s.college, s.batch, s.semester, s.section, pct(s.classroom), pct(s.module), pct(s.skill), pct(s.score), pct(s.spi), s.spi == null ? "" : Math.round(s.spi * 100) / 10, s.level, s.ended ? "Ended" : "Running"]);
+      header = ["Student name", "UUID", "College", "Batch", "Semester", "Section", "CQ avg %", "MQ avg %", "SA avg %", "FSA avg %", `Interim score % (${label})`, "Interim SPI (out of 10)", "Interim SPI %", "Level", "Final SPI", "SPI basis", "Semester status"];
+      lines = view.student.map((s) => [s.name, s.studentId, s.college, s.batch, s.semester, s.section, pct(s.classroom), pct(s.module), pct(s.skill), pct(s.fsa), pct(s.score), pct(s.spi), s.spi == null ? "" : Math.round(s.spi * 100) / 10, s.level, finalSpiText(s.finalSpi), finalBasis(s.finalSpi), s.ended ? "Ended" : "Running"]);
     } else {
-      header = ["College", ...(r.grain !== "college" ? ["Batch", "Semester"] : []), ...(r.grain === "section" ? ["Section"] : []), "Students", "CQ avg %", "MQ avg %", "SA avg %", `Interim score % (${label})`, "Interim SPI (out of 10)", "Interim SPI %", `Students ≥ ${SPI_TARGET}%`, `Students ≥ ${SPI_TARGET}% (share)`];
-      lines = view.groups!.map((g) => [g.college, ...(r.grain !== "college" ? [g.batch, g.semester] : []), ...(r.grain === "section" ? [g.section] : []), g.students, pct(g.classroom), pct(g.module), pct(g.skill), pct(g.score), pct(g.spi), g.spi == null ? "" : Math.round(g.spi * 100) / 10, g.atTarget, pct(g.atTargetPct)]);
+      header = ["College", ...(r.grain !== "college" ? ["Batch", "Semester"] : []), ...(r.grain === "section" ? ["Section"] : []), "Students", "CQ avg %", "MQ avg %", "SA avg %", "FSA avg %", `Interim score % (${label})`, "Interim SPI (out of 10)", "Interim SPI %", `Students ≥ ${SPI_TARGET}%`, `Students ≥ ${SPI_TARGET}% (share)`, "Students with Final SPI published", "Average Final SPI"];
+      lines = view.groups!.map((g) => [g.college, ...(r.grain !== "college" ? [g.batch, g.semester] : []), ...(r.grain === "section" ? [g.section] : []), g.students, pct(g.classroom), pct(g.module), pct(g.skill), pct(g.fsa), pct(g.score), pct(g.spi), g.spi == null ? "" : Math.round(g.spi * 100) / 10, g.atTarget, pct(g.atTargetPct), g.finalStudents, pct(g.finalSpi)]);
     }
     res.setHeader("Content-Type", "text/csv; charset=utf-8");
     res.setHeader("Content-Disposition", `attachment; filename="spi-record-${r.grain}.csv"`);

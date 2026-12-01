@@ -11,6 +11,8 @@ export interface AssessmentAverages {
   classroom: number | null;
   module: number | null;
   skill: number | null;
+  /** Final Skill Assessment: average of the written course scores (absent left out). */
+  final?: number | null;
 }
 
 export interface OverviewRank extends AssessmentAverages {

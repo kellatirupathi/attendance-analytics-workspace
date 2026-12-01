@@ -6,7 +6,8 @@ import { PageHeader } from "@/components/PageHeader";
 import { useQueryParams } from "@/hooks/useQueryParams";
 import { useAuth } from "@/contexts/AuthContext";
 import { fmtInt } from "@/lib/assessmentMetrics";
-import { directoryApi, directoryQuery, NO_DIRECTORY_FILTERS, type DirectoryFilters } from "@/lib/directoryReport";
+import { directoryApi, directoryQuery, NO_DIRECTORY_FILTERS, type DirectoryFilters, type FinalSpiBrief } from "@/lib/directoryReport";
+import { FinalSpiCell, FinalTag, FsaCell, spiTone, stack } from "@/components/FinalSpiCells";
 import { Body, Head, Pager, type Sort } from "@/components/assessments/quiz/QuizTables";
 import { InfoTip, Pill } from "@/components/assessments/quiz/quizParts";
 import { CopyUid } from "@/components/assessments/quiz/CopyUid";
@@ -18,8 +19,10 @@ import { useLocation } from "wouter";
 /**
  * SPI Record Dashboard: the interim SPI from the assessments held so far (CQ, MQ, SA), from the saved reports by
  * /api/dashboard/directory/spi-record, so CQ / MQ / SA are the Student Directory's own numbers. "SPI up to" picks the
- * parts counted; the score is scaled to 100. Once Final Skill Assessment scores are in, "All (with FSA)" becomes the
- * real SPI. Filters as on the other pages: College › Batch › Semester › SPI up to, the rest under More filters.
+ * parts counted; the score is scaled to 100. "All (with FSA)" opens once any Final Skill Assessment result is in.
+ * FSA avg and the published Final SPI (newest Publish on the Final SPI tab, never a Preview) show next to the interim
+ * numbers; an on-hold student's number is never sent. Filters as on the other pages: College › Batch › Semester › SPI
+ * up to, the rest under More filters.
  */
 const STALE = 5 * 60_000;
 const API = "/api/dashboard/directory/spi-record";
@@ -50,6 +53,10 @@ interface Summary {
   atTarget: number;
   atTargetPct: number | null;
   fsaAvailable: boolean;
+  /** FSA average (written course scores) and the published Final SPI of the students shown. */
+  fsa?: number | null;
+  finalStudents?: number;
+  finalSpi?: number | null;
 }
 interface GroupRow {
   key: string;
@@ -62,8 +69,12 @@ interface GroupRow {
   classroom: number | null;
   module: number | null;
   skill: number | null;
+  fsa?: number | null;
   score: number | null;
   spi: number | null;
+  /** Students with a published Final SPI, and the average of those who got one (on hold left out). */
+  finalStudents?: number;
+  finalSpi?: number | null;
   atTarget: number;
   atTargetPct: number | null;
 }
@@ -77,9 +88,12 @@ interface StudentRow {
   classroom: number | null;
   module: number | null;
   skill: number | null;
+  fsa?: number | null;
+  fsaAbsent?: number;
   score: number | null;
   spi: number | null;
   level: string | null;
+  finalSpi?: FinalSpiBrief | null;
   ended?: boolean;
   reportPath: string;
 }
@@ -120,6 +134,9 @@ const pctText = (v: number | null | undefined) => (v == null ? "–" : `${v.toFi
 const shortSemester = (s: string | null) => (s ? s.replace(/^Semester\s+/i, "Sem ") : "—");
 const cell = "whitespace-nowrap px-2.5 py-2.5 text-sm text-slate-700";
 const num = `${cell} text-right tabular-nums`;
+/** Cards per row on wide screens: one row for 4 to 6 cards (literal classes for Tailwind). */
+const CARD_COLS: Record<number, string> = { 4: "xl:grid-cols-4", 5: "xl:grid-cols-5", 6: "xl:grid-cols-6" };
+
 const LEVEL_STYLE: Record<string, string> = {
   "A+": "bg-emerald-50 text-emerald-700",
   A: "bg-teal-50 text-teal-700",
@@ -146,6 +163,28 @@ function SpiCell({ value }: { value: number | null }) {
   );
 }
 
+/** No Final SPI published for this student yet. */
+function NotPublished() {
+  return <span className="text-slate-400" title="Not published yet">–</span>;
+}
+
+/** A group's published Final SPI: the average of its students who got one, with the Final tag; "–" until published. */
+function GroupFinalSpi({ row }: { row: GroupRow }) {
+  const n = row.finalStudents ?? 0;
+  if (n === 0) return <NotPublished />;
+  const who = `${fmtInt(n)} of ${fmtInt(row.students)} students published`;
+  return (
+    <span className={stack} title={who}>
+      {row.finalSpi == null ? (
+        <span className="text-slate-500">No SPI</span>
+      ) : (
+        <span className={cn("inline-block min-w-[3.5rem] rounded-full px-2.5 py-0.5 text-center text-xs font-bold tabular-nums", spiTone(row.finalSpi))}>{row.finalSpi.toFixed(2)}</span>
+      )}
+      <FinalTag />
+    </span>
+  );
+}
+
 function Kpi({ label, tip, value, sub, tone = "text-slate-900", loading }: { label: string; tip: string; value: React.ReactNode; sub: string; tone?: string; loading: boolean }) {
   return (
     <div className="flex h-full flex-col gap-1 rounded-xl border border-slate-200 bg-white px-4 py-3 shadow-sm">
@@ -161,7 +200,7 @@ function Kpi({ label, tip, value, sub, tone = "text-slate-900", loading }: { lab
 
 type SpiTab = "interim" | "final";
 const TABS: { value: SpiTab; label: string }[] = [
-  { value: "interim", label: "Interim (CQ + MQ + SA)" },
+  { value: "interim", label: "Interim" },
   { value: "final", label: "Final SPI" },
 ];
 
@@ -354,8 +393,10 @@ function InterimSpiRecord({ tabs }: { tabs: React.ReactNode }) {
     { key: "classroom", label: "CQ avg", align: "right", title: "Classroom Quiz average: the average of the students' course scores" },
     { key: "module", label: "MQ avg", align: "right", title: "Module Quiz average: the average of the students' course scores" },
     { key: "skill", label: "SA avg", align: "right", title: "Skill Assessment average: the average of the students' best course scores" },
+    { key: "fsa", label: "FSA avg", align: "right", title: "Final Skill Assessment average: the average of the written course scores (absent left out)" },
     { key: "score", label: scoreLabel, align: "right", title: `${scoreFull}: (${UP_TO_TEXT[upTo]}) ÷ the weights of the parts held, scaled to 100` },
     { key: "spi", label: spiLabel, align: "right", title: `${interim ? "Interim " : ""}Skill Performance Index (out of 10): the average of the course level points (A+ 10 … F 0); % = SPI × 10` },
+    { key: "finalSpi", label: "Final SPI", align: "right", title: "The published Final SPI (out of 10). Blank until it is published." },
     ...(shown === "student"
       ? [{ key: "level", label: "Level", align: "right" as const, title: "Level of the score: 90+ A+, 80+ A, 70+ B, 60+ C, 50+ D, below 50 F" }, { key: "report", label: "Report", sortable: false }]
       : [{ key: "atTarget", label: `${TARGET}%+ students`, align: "right" as const, title: `Students scoring ${TARGET}% or more: count · share of the group` }]),
@@ -459,7 +500,7 @@ function InterimSpiRecord({ tabs }: { tabs: React.ReactNode }) {
         </fieldset>
       </MoreFiltersSheet>
 
-      <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2 xl:grid-cols-4">
+      <div className={cn("grid grid-cols-1 gap-2.5 sm:grid-cols-2", CARD_COLS[4 + (s?.fsa != null ? 1 : 0) + (s?.finalStudents ? 1 : 0)])}>
         <Kpi label="Students" tip="Students in these filters." loading={loading} value={fmtInt(s?.students ?? 0)} sub={s && s.students !== s.allStudents ? `of ${fmtInt(s.allStudents)} · ${scoreLabel} ${scoreChip}` : "in these filters"} />
         <Kpi
           label={`Avg ${scoreLabel.toLowerCase()}`}
@@ -481,6 +522,19 @@ function InterimSpiRecord({ tabs }: { tabs: React.ReactNode }) {
           sub={interim ? "without FSA" : "with FSA"}
         />
         <Kpi label={`${TARGET}%+ students`} tip={`Students with a ${scoreLabel.toLowerCase()} of ${TARGET}% or more.`} tone="text-emerald-700" loading={loading} value={fmtInt(s?.atTarget ?? 0)} sub={s?.atTargetPct == null ? "" : `${s.atTargetPct.toFixed(1)}% of ${fmtInt(s.allStudents)} students`} />
+        {s?.fsa != null && (
+          <Kpi label="FSA avg" tip="Final Skill Assessment: the average of the written course scores. Absent is left out." loading={loading} value={pctText(s.fsa)} sub="written courses" />
+        )}
+        {s?.finalStudents ? (
+          <Kpi
+            label="Final SPI"
+            tip="The published Final SPI: the average of the students who got one. Students on hold are left out."
+            tone="text-violet-700"
+            loading={loading}
+            value={s.finalSpi == null ? "–" : s.finalSpi.toFixed(2)}
+            sub={`${fmtInt(s.finalStudents)} students published`}
+          />
+        ) : null}
       </div>
 
       <div role="group" aria-label="View by" className="mt-4 flex flex-wrap items-center gap-2">
@@ -526,23 +580,28 @@ function InterimSpiRecord({ tabs }: { tabs: React.ReactNode }) {
           <span className="text-sm text-slate-500 tabular-nums">{fmtInt(data.data?.total ?? 0)} {shown === "student" ? "students" : shown === "college" ? "colleges" : shown === "batch" ? "batches" : "sections"}</span>
         </div>
         <div className="overflow-x-auto">
-          <table className="w-full min-w-[48rem] text-left">
+          <table className="w-full min-w-[58rem] text-left">
             <Head columns={columns} sort={activeSort} onSort={onSort} dense />
             <Body loading={loading} empty="Nothing matches these filters" colSpan={columns.length} rowsCount={rows.length}>
               {shown === "student"
                 ? (rows as StudentRow[]).map((r) => (
                     <tr key={r.studentId} className="hover:bg-slate-50">
-                      <td className={cn(cell, "font-medium text-slate-900")}>{r.name ?? "—"}</td>
+                      <td className={cn(cell, "max-w-[9rem] truncate font-medium text-slate-900")} title={r.name ?? undefined}>{r.name ?? "—"}</td>
                       <td className={cell}><CopyUid uid={r.studentId} /></td>
                       <td className={cell}>
-                        <span className="inline-flex items-center gap-1.5">{r.college}{r.ended && <EndedTag />}</span>
+                        <span className="inline-flex max-w-[11rem] items-center gap-1.5" title={r.college}>
+                          <span className="truncate">{r.college}</span>
+                          {r.ended && <EndedTag />}
+                        </span>
                       </td>
                       <td className={cell}>{r.section}</td>
                       <td className={num}><Score value={r.classroom} /></td>
                       <td className={num}><Score value={r.module} /></td>
                       <td className={num}><Score value={r.skill} /></td>
+                      <td className={num}><FsaCell value={r.fsa} absent={r.fsaAbsent} /></td>
                       <td className={num}>{r.score == null ? <span className="text-slate-400">–</span> : <Pill metric="avg" value={r.score} />}</td>
                       <td className={num}><SpiCell value={r.spi} /></td>
+                      <td className={num}><FinalSpiCell final={r.finalSpi} fallback={<NotPublished />} /></td>
                       <td className={num}>{r.level ? <span className={cn("inline-block min-w-[2.25rem] rounded-full px-2 py-0.5 text-center text-xs font-bold", LEVEL_STYLE[r.level])}>{r.level}</span> : <span className="text-slate-400">–</span>}</td>
                       <td className={cell}>
                         <a href={r.reportPath} target="_blank" rel="noreferrer" className={cn("inline-flex items-center gap-1 font-semibold text-violet-700 hover:underline", focusRing)}>
@@ -568,8 +627,10 @@ function InterimSpiRecord({ tabs }: { tabs: React.ReactNode }) {
                       <td className={num}><Score value={r.classroom} /></td>
                       <td className={num}><Score value={r.module} /></td>
                       <td className={num}><Score value={r.skill} /></td>
+                      <td className={num}>{r.fsa == null ? <span className="text-slate-400">–</span> : <Pill metric="avg" value={r.fsa} />}</td>
                       <td className={num}>{r.score == null ? <span className="text-slate-400">–</span> : <Pill metric="avg" value={r.score} />}</td>
                       <td className={num}><SpiCell value={r.spi} /></td>
+                      <td className={num}><GroupFinalSpi row={r} /></td>
                       <td className={num}>{fmtInt(r.atTarget)}{r.atTargetPct != null && <span className="text-slate-500"> · {r.atTargetPct.toFixed(0)}%</span>}</td>
                     </tr>
                   ))}

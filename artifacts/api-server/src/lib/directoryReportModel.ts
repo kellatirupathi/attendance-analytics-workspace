@@ -32,6 +32,18 @@ export interface DirectoryCourse {
   score?: number | null;
   points?: number | null;
   levelF?: boolean;
+  /** Final Skill Assessment of the course, from the report: written → its score (total 1); null when not written. */
+  fsa?: DirectoryPart | null;
+  /** Held and not written (Ab). */
+  fsaAbsent?: boolean;
+}
+
+/** The published Final SPI of a student's semester (finalSpiStore.ts, newest version): what every page shows once published. */
+export interface FinalSpiBrief {
+  status: "spi" | "on_hold" | "no_fsa";
+  /** Shown only when status is "spi" (kept for staff on hold). */
+  spi: number | null;
+  method: "fsa_only" | "full";
 }
 
 export type AttendanceState = "met" | "not_met" | "not_available";
@@ -66,6 +78,8 @@ export interface DirectoryStudent {
    */
   past?: boolean;
   courses: DirectoryCourse[];
+  /** Set once a Final SPI of this student's semester is published. */
+  finalSpi?: FinalSpiBrief | null;
 }
 
 export interface DirectoryFilter {
@@ -106,16 +120,36 @@ export interface DirectoryRow {
   classroom: number | null;
   module: number | null;
   skill: number | null;
+  /** Final Skill Assessment: the average of the written FSA scores of the student's courses; null when none written. */
+  fsa: number | null;
+  /** Courses held and not written (Ab). */
+  fsaAbsent: number;
+  /** Expected (interim) SPI from the report. */
   spi: number | null;
+  /** Published Final SPI; null until published. Pages show it in place of the expected SPI. */
+  finalSpi: FinalSpiBrief | null;
   attendancePct: number | null;
   attPresent: number;
   attHeld: number;
   /** Sums of course scores and course counts behind the averages, so the cards add students up the way each row adds courses. */
-  parts: { cqSum: number; cqCount: number; mqSum: number; mqCount: number; saSum: number; saCount: number };
+  parts: { cqSum: number; cqCount: number; mqSum: number; mqCount: number; saSum: number; saCount: number; fsaSum: number; fsaCount: number };
   eligible: boolean;
   skillDebt: boolean;
   ended?: boolean;
 }
+
+/** A course's Final Skill Assessment from the saved report: written → { score, total 1 }; absent → absent; awaited / missing → nothing. */
+export function fsaPart(v: unknown): { part: DirectoryPart | null; absent: boolean } {
+  if (!v || typeof v !== "object") return { part: null, absent: false };
+  const f = v as { state?: unknown; scorePct?: unknown };
+  if (f.state === "absent") return { part: null, absent: true };
+  const score = f.scorePct == null || f.scorePct === "" ? NaN : Number(f.scorePct);
+  return f.state === "written" && Number.isFinite(score) ? { part: { avgPct: score, total: 1 }, absent: false } : { part: null, absent: false };
+}
+
+/** The SPI a page shows for a row: the published Final SPI when there is one (null when on hold / no FSA), else the expected SPI. */
+export const shownSpi = (r: { spi: number | null; finalSpi?: FinalSpiBrief | null }): number | null =>
+  r.finalSpi ? (r.finalSpi.status === "spi" ? r.finalSpi.spi : null) : r.spi;
 
 export interface DirectorySummary {
   students: number;
@@ -127,8 +161,13 @@ export interface DirectorySummary {
   moduleAvg: number | null;
   /** Skill Assessment: the mean of the course best scores, as on Overview. */
   skillAvg: number | null;
+  /** Final Skill Assessment: the simple average of the written course FSA scores (absent left out). */
+  fsaAvg: number | null;
   avgSpi: number | null;
   skillDebt: number;
+  /** Students with a published Final SPI, and the average of those who got one (on hold / no FSA left out). */
+  finalSpiStudents: number;
+  finalSpiAvg: number | null;
 }
 
 export const plain = (s: string) => s.trim().toLowerCase().replace(/\s+/g, " ");
@@ -214,6 +253,7 @@ function rowOf(s: DirectoryStudent, subjects: Set<string> | null): DirectoryRow 
   const mq = scores((c) => c.module);
   const sum = (values: number[]) => values.reduce((a, v) => a + v, 0);
   const skills = courses.map((c) => c.skill).filter((p): p is DirectoryPart => p != null && p.total > 0).map((p) => p.avgPct);
+  const fsas = courses.map((c) => c.fsa).filter((p): p is DirectoryPart => p != null && p.total > 0).map((p) => p.avgPct);
   return {
     studentId: s.studentId,
     name: s.name,
@@ -224,8 +264,11 @@ function rowOf(s: DirectoryStudent, subjects: Set<string> | null): DirectoryRow 
     classroom: scoreAverage(sum(cq), cq.length),
     module: scoreAverage(sum(mq), mq.length),
     skill: scoreAverage(sum(skills), skills.length),
-    parts: { cqSum: sum(cq), cqCount: cq.length, mqSum: sum(mq), mqCount: mq.length, saSum: sum(skills), saCount: skills.length },
+    fsa: scoreAverage(sum(fsas), fsas.length),
+    fsaAbsent: courses.filter((c) => c.fsaAbsent).length,
+    parts: { cqSum: sum(cq), cqCount: cq.length, mqSum: sum(mq), mqCount: mq.length, saSum: sum(skills), saCount: skills.length, fsaSum: sum(fsas), fsaCount: fsas.length },
     spi: s.spi,
+    finalSpi: s.finalSpi ?? null,
     attendancePct: s.attendancePct,
     attPresent: s.attPresent ?? 0,
     attHeld: s.attHeld ?? 0,
@@ -241,18 +284,20 @@ export function directoryRows(students: DirectoryStudent[], f: DirectoryFilter):
   return students.filter((s) => matches(s, f, subjects)).map((s) => rowOf(s, subjects));
 }
 
-function groupQuizAverages(rows: DirectoryRow[]): Pick<DirectorySummary, "classroomAvg" | "moduleAvg" | "skillAvg"> {
-  const t = { cqSum: 0, cqCount: 0, mqSum: 0, mqCount: 0, saSum: 0, saCount: 0 };
+function groupQuizAverages(rows: DirectoryRow[]): Pick<DirectorySummary, "classroomAvg" | "moduleAvg" | "skillAvg" | "fsaAvg"> {
+  const t = { cqSum: 0, cqCount: 0, mqSum: 0, mqCount: 0, saSum: 0, saCount: 0, fsaSum: 0, fsaCount: 0 };
   for (const r of rows) for (const k of Object.keys(t) as (keyof typeof t)[]) t[k] += r.parts[k];
   return {
     classroomAvg: scoreAverage(t.cqSum, t.cqCount),
     moduleAvg: scoreAverage(t.mqSum, t.mqCount),
     skillAvg: scoreAverage(t.saSum, t.saCount),
+    fsaAvg: scoreAverage(t.fsaSum, t.fsaCount),
   };
 }
 
 export function summarize(rows: DirectoryRow[]): DirectorySummary {
   const eligible = rows.filter((r) => r.eligible).length;
+  const finals = rows.filter((r) => r.finalSpi);
   return {
     students: rows.length,
     avgAttendance: overallAttendance(rows),
@@ -261,6 +306,8 @@ export function summarize(rows: DirectoryRow[]): DirectorySummary {
     ...groupQuizAverages(rows),
     avgSpi: mean(rows.map((r) => r.spi).filter((v): v is number => v != null), r2),
     skillDebt: rows.filter((r) => r.skillDebt).length,
+    finalSpiStudents: finals.length,
+    finalSpiAvg: mean(finals.filter((r) => r.finalSpi!.status === "spi" && r.finalSpi!.spi != null).map((r) => r.finalSpi!.spi!), r2),
   };
 }
 
@@ -334,7 +381,8 @@ export const DIRECTORY_SORT: Record<string, (r: DirectoryRow) => SortValue> = {
   classroom: (r) => r.classroom,
   module: (r) => r.module,
   skill: (r) => r.skill,
-  spi: (r) => r.spi,
+  fsa: (r) => r.fsa,
+  spi: (r) => shownSpi(r),
   attendance: (r) => r.attendancePct,
 };
 
