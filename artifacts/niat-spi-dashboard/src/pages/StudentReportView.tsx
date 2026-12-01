@@ -129,6 +129,32 @@ const FINAL_BASIS: Record<"fsa_only" | "full", string> = {
   fsa_only: "This semester's SPI is based on the Final Skill Assessment only.",
   full: "This semester's SPI: Classroom Quizzes 10% + Module Quizzes 15% + Skill Assessments 25% + Final Skill Assessment 50%.",
 };
+/** The words of the basis note that get the marker highlight. */
+const BASIS_MARK: Record<"fsa_only" | "full", string> = { fsa_only: "Final Skill Assessment only", full: "Final Skill Assessment 50%" };
+
+/** The basis note under the header: highlighted, and pulses twice when the report opens (no motion if the device asks for none). */
+function BasisNote({ method }: { method: "fsa_only" | "full" }) {
+  const text = FINAL_BASIS[method];
+  const mark = BASIS_MARK[method];
+  const at = text.indexOf(mark);
+  return (
+    <p
+      role="note"
+      className="flex animate-basis-pulse items-center gap-2.5 justify-self-start rounded-xl border border-[#BFD3FF] bg-[#EAF1FF] px-3.5 py-2.5 text-[13.5px] font-semibold text-[#1E40AF] motion-reduce:animate-none"
+    >
+      <span className="shrink-0 text-[#2563EB]"><Icon d={ICONS.info} className="!h-[18px] !w-[18px]" /></span>
+      {at < 0 ? (
+        <span>{text}</span>
+      ) : (
+        <span>
+          {text.slice(0, at)}
+          <mark className="rounded-sm bg-transparent bg-[linear-gradient(transparent_55%,rgba(37,99,235,0.22)_55%)] px-0.5 text-inherit">{mark}</mark>
+          {text.slice(at + mark.length)}
+        </span>
+      )}
+    </p>
+  );
+}
 
 /**
  * A semester that has just started: courses are listed but no Classroom Quiz, Module Quiz or Skill Assessment has
@@ -954,26 +980,37 @@ function FinalSpiCard({ fs }: { fs: FinalSpiData }) {
     );
   const caption =
     fs.status === "spi" ? `${fs.totalWeightedPoints} ÷ ${fs.totalWeight} credits` : fs.status === "no_fsa" ? "No Final Skill Assessment written" : "Clear your Skill Debt to get your SPI";
+  const leveled = levels.reduce((a, [, n]) => a + n, 0);
+  const showBar = clear && leveled > 0;
   return (
-    <Card className={clear ? "md:col-span-2" : ""}>
-      <div className={clear ? "grid items-center gap-6 sm:grid-cols-[240px_1fr]" : ""}>
+    <Card>
+      <div className={showBar ? "grid items-center gap-6 sm:grid-cols-[240px_minmax(0,1fr)] sm:gap-8" : "mx-auto max-w-[280px]"}>
         <div>
           <CardTitle icon={ICONS.chart}>Your SPI Score</CardTitle>
           {gauge}
           <p className="mt-2 text-center text-xs text-[#6B7280]">{caption}</p>
         </div>
-        {clear && (
-          <div className="grid gap-3">
-            <div className="flex flex-wrap gap-2.5">
+        {showBar && (
+          <div className="grid min-w-0 gap-3">
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              <span className="text-[13px] text-[#6B7280]">{plural(leveled, "course", "courses")} by level</span>
+              <Tag tone="green" className="!px-3 !py-1 !text-[13px]">No Skill Debt</Tag>
+            </div>
+            <div className="flex h-[30px] gap-0.5 overflow-hidden rounded-[10px]" role="img" aria-label={levels.map(([l, n]) => `${l} ${plural(n, "course", "courses")}`).join(", ")}>
               {levels.map(([l, n]) => (
-                <span key={l} className="inline-flex items-center gap-2 rounded-xl border border-[#E6ECF5] px-3 py-2">
-                  <LevelChip level={l} />
-                  <b className="text-[15px] text-[#0B1F4D]">{n}</b>
-                  <span className="text-xs text-[#6B7280]">{n === 1 ? "course" : "courses"}</span>
+                <div key={l} style={{ flexGrow: n }} className={`grid min-w-[44px] basis-0 place-items-center whitespace-nowrap text-xs font-bold ${LEVEL_TONE[l]}`}>
+                  {l} · {n}
+                </div>
+              ))}
+            </div>
+            <div className="flex flex-wrap gap-x-3.5 gap-y-1 text-xs text-[#6B7280]">
+              {levels.map(([l]) => (
+                <span key={l} className="inline-flex items-center gap-1.5">
+                  <i className={`inline-block h-2.5 w-2.5 rounded-[3px] ${LEVEL_TONE[l]}`} />
+                  {l} {LEVEL_RANGE[l]}
                 </span>
               ))}
             </div>
-            <Tag tone="green" className="justify-self-start !px-3 !py-1 !text-[13px]">No Skill Debt</Tag>
           </div>
         )}
       </div>
@@ -981,20 +1018,40 @@ function FinalSpiCard({ fs }: { fs: FinalSpiData }) {
   );
 }
 
+/** Score ranges of the levels (policy §3.2), for the level bar's legend. */
+const LEVEL_RANGE: Record<FinalLevel, string> = { "A+": "90+", A: "80–89", B: "70–79", C: "60–69", D: "50–59", F: "below 50", Ab: "absent" };
+
+/** Skill Debt: the count, each debt course (level and Final score) and View Details. Shown in place of the SPI card. */
 function SkillDebtCard({ fs, onOpen }: { fs: FinalSpiData; onOpen: () => void }) {
+  const byName = new Map(fs.courses.map((c) => [c.name.trim().toLowerCase(), c]));
   return (
     <Card className="!border-[#FECDD3] !bg-[#FFF1F2]">
       <CardTitle icon={ICONS.shield} color="#9F1239">
         <span className="text-[#9F1239]">Skill Debt</span>
       </CardTitle>
-      <p className="mt-3 text-[34px] font-extrabold leading-none text-[#BE123C]">{plural(fs.skillDebt.length, "course", "courses")}</p>
-      <button
-        type="button"
-        onClick={onOpen}
-        className="mt-4 inline-flex min-h-9 items-center gap-1.5 rounded-full border border-[#FDA4AF] bg-white px-3.5 py-[7px] text-xs font-semibold text-[#BE123C]"
-      >
-        View Details ›
-      </button>
+      <div className="mt-3 grid items-center gap-4 sm:grid-cols-[auto_minmax(0,1fr)_auto] sm:gap-7">
+        <p className="whitespace-nowrap text-[34px] font-extrabold leading-none tabular-nums text-[#BE123C]">{plural(fs.skillDebt.length, "course", "courses")}</p>
+        <ul className="flex min-w-0 flex-wrap gap-2" aria-label="Skill Debt courses">
+          {fs.skillDebt.map((d) => {
+            const c = byName.get(d.name.trim().toLowerCase());
+            const score = d.level === "Ab" || c?.final?.state === "absent" ? "Absent" : c?.final?.scorePct != null ? `${c.final.scorePct}%` : null;
+            return (
+              <li key={d.name} className="inline-flex min-w-0 items-center gap-2 rounded-xl border border-[#FECDD3] bg-white px-2.5 py-1.5 text-[13px] text-[#0B1F4D]">
+                <LevelChip level={d.level} />
+                <span className="min-w-0 truncate" title={d.name}>{d.name}</span>
+                {score && <span className="shrink-0 text-xs tabular-nums text-[#6B7280]">{score}</span>}
+              </li>
+            );
+          })}
+        </ul>
+        <button
+          type="button"
+          onClick={onOpen}
+          className="inline-flex min-h-10 items-center gap-1.5 justify-self-start whitespace-nowrap rounded-full border border-[#FDA4AF] bg-white px-4 text-[13px] font-semibold text-[#BE123C] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#BE123C]"
+        >
+          View Details ›
+        </button>
+      </div>
     </Card>
   );
 }
@@ -1011,7 +1068,7 @@ function SkillDebtDialog({ fs, onClose }: { fs: FinalSpiData; onClose: () => voi
           <span className="text-[#BE123C]"><Icon d={ICONS.shield} className="!h-[26px] !w-[26px]" /></span>
           <div>
             <h2 className="text-lg font-bold text-[#0B1F4D]">Skill Debt · {plural(courses.length, "course", "courses")}</h2>
-            <p className="mt-0.5 text-xs text-[#6B7280]">Your SPI is on hold until these are cleared</p>
+            <p className="mt-0.5 text-xs text-[#6B7280]">Clear these courses to get your SPI</p>
           </div>
           <CloseButton onClose={onClose} />
         </div>
@@ -1122,7 +1179,7 @@ function FinalCourseTable({ fs, onOpenGuide }: { fs: FinalSpiData; onOpenGuide: 
           </p>
         )}
         {fs.status === "on_hold" && (
-          <p className="rounded-[10px] bg-[#FEF3C7] px-3.5 py-2.5 text-[15px] font-bold text-[#92400E]">SPI on hold: {plural(fs.skillDebt.length, "Skill Debt course", "Skill Debt courses")}</p>
+          <p className="rounded-[10px] bg-[#FFF1F2] px-3.5 py-2.5 text-[15px] font-bold text-[#BE123C]">Skill Debt: {plural(fs.skillDebt.length, "course", "courses")} · clear to get your SPI</p>
         )}
         <button type="button" onClick={onOpenGuide} className="inline-flex items-center gap-1.5 text-[13px] font-semibold text-[#2563EB] underline underline-offset-[3px]">
           <Icon d={ICONS.info} className="!h-4 !w-4" />
@@ -1233,14 +1290,9 @@ export default function StudentReportView({ data, studentId, onSemester, updatin
 
         {fs ? (
           <>
-            <p className="flex items-center gap-[7px] justify-self-start rounded-lg bg-[#EAF1FF] px-2.5 py-1.5 text-[12px] text-[#0B1F4D]">
-              <span className="shrink-0 text-[#2563EB]"><Icon d={ICONS.info} className="!h-[15px] !w-[15px]" /></span>
-              {FINAL_BASIS[finalMethod(fs)]}
-            </p>
-            <div className="grid gap-4 md:grid-cols-2">
-              <FinalSpiCard fs={fs} />
-              {fs.skillDebt.length > 0 && <SkillDebtCard fs={fs} onOpen={() => setDebtOpen(true)} />}
-            </div>
+            <BasisNote method={finalMethod(fs)} />
+            {/* Skill Debt: the debt card alone (no "On hold" SPI card). Otherwise the SPI card. */}
+            {fs.skillDebt.length > 0 ? <SkillDebtCard fs={fs} onOpen={() => setDebtOpen(true)} /> : <FinalSpiCard fs={fs} />}
             <FinalCourseTable fs={fs} onOpenGuide={() => setGuideOpen(true)} />
           </>
         ) : (
