@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { keepPreviousData, useQuery } from "@tanstack/react-query";
 import { Building2, ExternalLink, GraduationCap, LayoutGrid, Search, User, X, type LucideIcon } from "lucide-react";
 import { cn } from "@/lib/utils";
@@ -12,6 +12,8 @@ import { InfoTip, Pill } from "@/components/assessments/quiz/quizParts";
 import { CopyUid } from "@/components/assessments/quiz/CopyUid";
 import { CheckMenu } from "@/components/SpiRecordFilterBar";
 import { EndedTag, ExportMenu, FilterField, fieldTrigger, focusRing, MoreFiltersSheet, readTermParam, ScopeFilterBar, Segmented, UpdatingBar, type FilterChip } from "@/components/ScopeFilters";
+import { FinalSpiTab } from "@/components/spi/FinalSpiTab";
+import { useLocation } from "wouter";
 
 /**
  * SPI Record Dashboard: the interim SPI from the assessments held so far (CQ, MQ, SA), from the saved reports by
@@ -157,7 +159,77 @@ function Kpi({ label, tip, value, sub, tone = "text-slate-900", loading }: { lab
   );
 }
 
+type SpiTab = "interim" | "final";
+const TABS: { value: SpiTab; label: string }[] = [
+  { value: "interim", label: "Interim (CQ + MQ + SA)" },
+  { value: "final", label: "Final SPI" },
+];
+
+/** Set when a tab is chosen from the keyboard: the tab list is drawn again by the other view, so focus moves there. */
+let focusSelectedTab = false;
+
+/** Interim | Final SPI. The Final tab is for the Super Admin only (it publishes to students); ?tab=final opens it. */
+function SpiTabs({ value, onChange }: { value: SpiTab; onChange: (v: SpiTab) => void }) {
+  const listRef = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (!focusSelectedTab) return;
+    focusSelectedTab = false;
+    listRef.current?.querySelector<HTMLElement>('[aria-selected="true"]')?.focus();
+  }, [value]);
+  const move = (e: React.KeyboardEvent<HTMLButtonElement>, i: number) => {
+    if (e.key !== "ArrowRight" && e.key !== "ArrowLeft" && e.key !== "Home" && e.key !== "End") return;
+    e.preventDefault();
+    const next = e.key === "Home" ? 0 : e.key === "End" ? TABS.length - 1 : (i + (e.key === "ArrowRight" ? 1 : TABS.length - 1)) % TABS.length;
+    if (TABS[next]!.value === value) return;
+    focusSelectedTab = true;
+    onChange(TABS[next]!.value);
+  };
+  return (
+    <div ref={listRef} role="tablist" aria-label="SPI view" className="mt-3 inline-flex w-fit gap-1 rounded-xl bg-slate-100 p-1">
+      {TABS.map((t, i) => (
+        <button
+          key={t.value}
+          type="button"
+          role="tab"
+          id={`spi-tab-${t.value}`}
+          aria-selected={value === t.value}
+          aria-controls="spi-tab-panel"
+          tabIndex={value === t.value ? 0 : -1}
+          onClick={() => onChange(t.value)}
+          onKeyDown={(e) => move(e, i)}
+          className={cn(
+            "min-h-10 rounded-lg px-4 text-sm font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-violet-600",
+            value === t.value ? "bg-white font-semibold text-slate-900 shadow-sm" : "text-slate-700 hover:text-slate-900",
+          )}
+        >
+          {t.label}
+        </button>
+      ))}
+    </div>
+  );
+}
+
 export default function SpiRecordDashboard() {
+  const { user } = useAuth();
+  const link = useQueryParams();
+  const [, navigate] = useLocation();
+  const canFinal = user?.role === "superadmin";
+  const tab: SpiTab = canFinal && link.get("tab") === "final" ? "final" : "interim";
+  const tabs = canFinal ? <SpiTabs value={tab} onChange={(v) => navigate(v === "final" ? "/dashboard/spi-record?tab=final" : "/dashboard/spi-record")} /> : null;
+  if (tab === "final")
+    return (
+      <div className="flex min-w-0 flex-col">
+        <PageHeader title="SPI Record Dashboard" subtitle="Final SPI of batches whose semester has ended: set the method, check, and publish to students." />
+        {tabs}
+        <div id="spi-tab-panel" role="tabpanel" aria-labelledby="spi-tab-final">
+          <FinalSpiTab />
+        </div>
+      </div>
+    );
+  return <InterimSpiRecord tabs={tabs} />;
+}
+
+function InterimSpiRecord({ tabs }: { tabs: React.ReactNode }) {
   const { user } = useAuth();
   const link = useQueryParams();
   const list = (key: string) => (link.get(key) ?? "").split("||").map((c) => c.trim()).filter(Boolean);
@@ -310,6 +382,7 @@ export default function SpiRecordDashboard() {
         subtitle={interim ? "Interim SPI from the assessments held so far. The final SPI comes after the Final Skill Assessment." : undefined}
         right={<ExportMenu disabled={loading} choices={[{ title: "This view", detail: `${VIEWS.find((v) => v.value === grain)!.label}-wise, ${fmtInt(data.data?.total ?? 0)} rows, with your filters`, disabled: (data.data?.total ?? 0) === 0, run: runExport }]} />}
       />
+      {tabs}
 
       <ScopeFilterBar
         campusOptions={o?.colleges ?? []}

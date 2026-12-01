@@ -116,9 +116,19 @@ interface FinalSpiData {
   spi: number | null;
   totalWeightedPoints: number;
   totalWeight: number;
-  courses: { name: string; weight: number | null; final: FinalPart | null; level: FinalLevel | null; points: number | null; weightedPoints: number | null }[];
+  courses: { name: string; weight: number | null; final: FinalPart | null; courseScore?: number | null; level: FinalLevel | null; points: number | null; weightedPoints: number | null }[];
   skillDebt: { name: string; level: "F" | "Ab" }[];
+  /** Published with this method (api-server fsaOnlySpi.ts); missing on versions saved before methods existed = FSA only. */
+  method?: "fsa_only" | "full";
+  rulesVersion?: string;
 }
+
+/** The method a Final SPI was published with. */
+const finalMethod = (fs: FinalSpiData): "fsa_only" | "full" => fs.method ?? ((fs.rulesVersion ?? "").startsWith("full-") ? "full" : "fsa_only");
+const FINAL_BASIS: Record<"fsa_only" | "full", string> = {
+  fsa_only: "This semester's SPI is based on the Final Skill Assessment only.",
+  full: "This semester's SPI: Classroom Quizzes 10% + Module Quizzes 15% + Skill Assessments 25% + Final Skill Assessment 50%.",
+};
 
 /**
  * A semester that has just started: courses are listed but no Classroom Quiz, Module Quiz or Skill Assessment has
@@ -1047,6 +1057,7 @@ function FinalScoreCell({ part }: { part: FinalPart | null }) {
 function FinalCourseTable({ fs, onOpenGuide }: { fs: FinalSpiData; onOpenGuide: () => void }) {
   // With Skill Debt the SPI is on hold: no Points × Credits or total, so the number can't be worked out on the page.
   const showCalc = fs.status === "spi";
+  const full = finalMethod(fs) === "full";
   const th = "bg-[#EAF1FF] px-2.5 py-[9px] text-center text-[11.5px] font-semibold leading-tight text-[#0B1F4D]";
   const group = "bg-[#DCE6FB] px-2.5 py-2 text-xs font-bold text-[#0B1F4D]";
   const sep = "border-l border-[#C9D7F5]";
@@ -1062,13 +1073,17 @@ function FinalCourseTable({ fs, onOpenGuide }: { fs: FinalSpiData; onOpenGuide: 
           <thead>
             <tr>
               <th colSpan={2} className="bg-[#DCE6FB]" />
-              <th className={`${group} ${sep}`}>Final Skill Assessment<span className={sub}>100%</span></th>
+              <th colSpan={full ? 2 : 1} className={`${group} ${sep}`}>
+                {full ? "Course Score" : "Final Skill Assessment"}
+                <span className={sub}>{full ? "CQ 10 · MQ 15 · SA 25 · FSA 50" : "100%"}</span>
+              </th>
               <th colSpan={showCalc ? 4 : 3} className={`${group} ${sep}`}>{showCalc ? "SPI Calculation" : "Course Result"}</th>
             </tr>
             <tr>
               <th className={th}>#</th>
               <th className={`${th} !text-left`}>Course</th>
-              <th className={`${th} ${sep}`}>Score</th>
+              <th className={`${th} ${sep}`}>{full ? "FSA" : "Score"}</th>
+              {full && <th className={th}>Course score</th>}
               <th className={`${th} ${sep}`}>Level</th>
               <th className={th}>Points</th>
               <th className={th}>Course Weight<span className={sub}>credits</span></th>
@@ -1081,6 +1096,7 @@ function FinalCourseTable({ fs, onOpenGuide }: { fs: FinalSpiData; onOpenGuide: 
                 <td className={td}>{i + 1}</td>
                 <td className={`${td} !text-left font-medium text-[#0B1F4D]`}>{c.name}</td>
                 <td className={`${td} ${sep}`}><FinalScoreCell part={c.final} /></td>
+                {full && <td className={td}>{c.courseScore != null ? <b className="text-[13.5px] font-semibold text-[#0B1F4D]">{c.courseScore}%</b> : <span className="text-[#94A3B8]">—</span>}</td>}
                 <td className={`${td} ${sep}`}>{c.level ? <LevelChip level={c.level} /> : <span className="text-[#94A3B8]">—</span>}</td>
                 <td className={td}><b className="text-[#0B1F4D]">{c.points ?? "—"}</b></td>
                 <td className={td}>
@@ -1091,7 +1107,7 @@ function FinalCourseTable({ fs, onOpenGuide }: { fs: FinalSpiData; onOpenGuide: 
             ))}
             {showCalc && (
               <tr className="bg-[#F8FAFF] font-bold text-[#0B1F4D]">
-                <td className={`${td} !text-right`} colSpan={5}>Total</td>
+                <td className={`${td} !text-right`} colSpan={full ? 6 : 5}>Total</td>
                 <td className={td}>{fs.totalWeight}</td>
                 <td className={td}>{fs.totalWeightedPoints}</td>
               </tr>
@@ -1118,7 +1134,7 @@ function FinalCourseTable({ fs, onOpenGuide }: { fs: FinalSpiData; onOpenGuide: 
 }
 
 /** "How SPI Score works" for the Final-only semester: Final 100%, levels and points, the SPI and Skill Debt. */
-function FinalSpiGuide({ onClose }: { onClose: () => void }) {
+function FinalSpiGuide({ full, onClose }: { full: boolean; onClose: () => void }) {
   const box = "rounded-[10px] bg-[#F3F7FE] px-3 py-2.5 text-[12.5px] text-[#0B1F4D]";
   const label = "mb-[3px] block text-[10.5px] font-semibold uppercase tracking-[0.04em] text-[#6B7280]";
   const h3 = "mb-3 flex items-center gap-2.5 text-base font-bold text-[#0B1F4D]";
@@ -1129,7 +1145,7 @@ function FinalSpiGuide({ onClose }: { onClose: () => void }) {
           <span className="text-[#2563EB]"><Icon d={ICONS.doc} className="!h-6 !w-6" /></span>
           <div>
             <h2 className="text-lg font-bold text-[#0B1F4D]">How SPI Score works</h2>
-            <p className="mt-0.5 text-xs text-[#6B7280]">This semester's SPI is based on the Final Skill Assessment only.</p>
+            <p className="mt-0.5 text-xs text-[#6B7280]">{full ? "Classroom Quizzes, Module Quizzes, Skill Assessments and the Final Skill Assessment." : "This semester's SPI is based on the Final Skill Assessment only."}</p>
           </div>
           <CloseButton onClose={onClose} />
         </div>
@@ -1137,7 +1153,12 @@ function FinalSpiGuide({ onClose }: { onClose: () => void }) {
           <section className="border-b border-[#E6ECF5] py-5">
             <h3 className={h3}><span className="text-[#2563EB]"><Icon d={ICONS.calc} /></span>SPI Calculation</h3>
             <div className="grid gap-2 tabular-nums">
-              <div className={box}><span className={label}>Step 1 · Course</span>Final Skill Assessment score (100%) → Level and Points</div>
+              <div className={box}>
+                <span className={label}>Step 1 · Course</span>
+                {full
+                  ? "Course score = CQ × 10% + MQ × 15% + SA × 25% + FSA × 50% → Level and Points (a part below 50% earns 0; FSA below 50% is F)"
+                  : "Final Skill Assessment score (100%) → Level and Points"}
+              </div>
               <div className={box}><span className={label}>Step 2 · SPI</span>Σ (Points × Course Weight) ÷ Σ Course Weights</div>
             </div>
           </section>
@@ -1214,7 +1235,7 @@ export default function StudentReportView({ data, studentId, onSemester, updatin
           <>
             <p className="flex items-center gap-[7px] justify-self-start rounded-lg bg-[#EAF1FF] px-2.5 py-1.5 text-[12px] text-[#0B1F4D]">
               <span className="shrink-0 text-[#2563EB]"><Icon d={ICONS.info} className="!h-[15px] !w-[15px]" /></span>
-              This semester's SPI is based on the Final Skill Assessment only.
+              {FINAL_BASIS[finalMethod(fs)]}
             </p>
             <div className="grid gap-4 md:grid-cols-2">
               <FinalSpiCard fs={fs} />
@@ -1251,7 +1272,7 @@ export default function StudentReportView({ data, studentId, onSemester, updatin
 
       {attentionOpen && <NeedsAttentionDialog data={data} onClose={() => setAttentionOpen(false)} />}
       {debtOpen && fs && <SkillDebtDialog fs={fs} onClose={() => setDebtOpen(false)} />}
-      {guideOpen && (fs ? <FinalSpiGuide onClose={() => setGuideOpen(false)} /> : <SpiGuide data={data} onClose={() => setGuideOpen(false)} />)}
+      {guideOpen && (fs ? <FinalSpiGuide full={finalMethod(fs) === "full"} onClose={() => setGuideOpen(false)} /> : <SpiGuide data={data} onClose={() => setGuideOpen(false)} />)}
       {queryOpen && studentId && (
         <RaiseQueryForm
           studentId={studentId}

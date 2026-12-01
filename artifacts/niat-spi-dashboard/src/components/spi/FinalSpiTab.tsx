@@ -1,0 +1,619 @@
+import { useEffect, useMemo, useState } from "react";
+import { ArrowLeft, Download, Eye, GitCompare, Search, Send } from "lucide-react";
+import { useToast } from "@/hooks/use-toast";
+import {
+  METHOD_DETAIL,
+  METHOD_LABEL,
+  useCompareFinalSpi,
+  useFinalSpiScopes,
+  useFinalSpiVersion,
+  usePreviewFinalSpi,
+  usePublishFinalSpi,
+  useSetFinalSpiMethod,
+  type FinalSpiPreview,
+  type FinalSpiScope,
+  type FinalSpiStats,
+  type FinalSpiStudentRow,
+  type SpiMethod,
+} from "@/hooks/useFinalSpi";
+import {
+  batchStatus,
+  csvName,
+  filterScopes,
+  filterStudents,
+  fmtDay,
+  methodOptions,
+  pct,
+  publishBlockedReason,
+  scopeKey,
+  sortStudents,
+  statusSummary,
+  STATUS_LABEL,
+  type BatchStatus,
+  type StatusFilter,
+  type StudentFilter,
+} from "@/lib/finalSpiView";
+import { Button } from "@/components/ui/button";
+import { Skeleton } from "@/components/ui/skeleton";
+import { Textarea } from "@/components/ui/textarea";
+import { Label } from "@/components/ui/label";
+import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
+import { cn } from "@/lib/utils";
+
+const field = "h-10 rounded-lg border border-slate-300 bg-white px-3 text-sm text-slate-900 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-violet-600";
+const th = "whitespace-nowrap px-3 py-2.5 text-left text-[11px] font-semibold uppercase tracking-wider text-slate-600";
+const td = "whitespace-nowrap px-3 py-2.5 text-sm text-slate-700";
+const PAGE = 50;
+
+const STATUS_TONE: Record<BatchStatus, string> = {
+  running: "bg-slate-100 text-slate-700",
+  method_needed: "bg-amber-100 text-amber-900",
+  not_published: "bg-amber-50 text-amber-800",
+  published: "bg-emerald-100 text-emerald-800",
+  republish_needed: "bg-orange-100 text-orange-900",
+};
+
+function StatusChip({ status }: { status: BatchStatus }) {
+  return <span className={cn("inline-flex whitespace-nowrap rounded-full px-2.5 py-0.5 text-xs font-semibold", STATUS_TONE[status])}>{STATUS_LABEL[status]}</span>;
+}
+
+function downloadCsv(csv: string, name: string) {
+  const url = URL.createObjectURL(new Blob([csv], { type: "text/csv;charset=utf-8" }));
+  const a = document.createElement("a");
+  a.href = url;
+  a.download = name;
+  document.body.appendChild(a);
+  a.click();
+  a.remove();
+  URL.revokeObjectURL(url);
+}
+
+/** The SPI method of one batch: a select for the Super Admin. Saved on change. */
+function MethodSelect({ scope, label }: { scope: FinalSpiScope; label: string }) {
+  const setMethod = useSetFinalSpiMethod();
+  const { toast } = useToast();
+  const value = scope.methodSet ? (scope.method ?? "") : "";
+  const onChange = async (next: string) => {
+    const method = next === "" ? null : (next as SpiMethod);
+    try {
+      await setMethod.mutateAsync({ scope, method });
+      const published = scope.runs[0];
+      toast({
+        title: method ? `Method set: ${METHOD_LABEL[method]}` : "Method cleared",
+        description: published && method && method !== published.method ? "Students still see the published version until you re-publish." : undefined,
+      });
+    } catch (e) {
+      toast({ title: "Method not saved", description: (e as Error).message, variant: "destructive" });
+    }
+  };
+  return (
+    <select
+      aria-label={label}
+      value={value}
+      disabled={setMethod.isPending}
+      onChange={(e) => void onChange(e.target.value)}
+      className={cn(field, "h-9 min-w-[150px]", !scope.methodSet && "border-amber-400 bg-amber-50")}
+    >
+      {methodOptions.map((o) => (
+        <option key={o.value} value={o.value}>
+          {o.label}
+        </option>
+      ))}
+    </select>
+  );
+}
+
+/* ------------------------------------------------------------------ */
+/*  Batch list                                                         */
+/* ------------------------------------------------------------------ */
+
+function BatchList({ rows, onOpen }: { rows: FinalSpiScope[]; onOpen: (s: FinalSpiScope) => void }) {
+  const [q, setQ] = useState("");
+  const [college, setCollege] = useState("");
+  const [status, setStatus] = useState<StatusFilter>("all");
+  const colleges = useMemo(() => [...new Set(rows.map((r) => r.college))].sort(), [rows]);
+  const shown = filterScopes(rows, { q, college, status });
+  return (
+    <div className="flex flex-col gap-4">
+      <div className="flex flex-wrap items-end gap-3">
+        <label className="flex flex-col gap-1 text-xs font-medium text-slate-600">
+          Search
+          <span className="relative">
+            <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" aria-hidden />
+            <input type="search" value={q} onChange={(e) => setQ(e.target.value)} placeholder="College or batch" className={cn(field, "w-64 pl-9")} />
+          </span>
+        </label>
+        <label className="flex flex-col gap-1 text-xs font-medium text-slate-600">
+          College
+          <select value={college} onChange={(e) => setCollege(e.target.value)} className={cn(field, "w-56")}>
+            <option value="">All colleges</option>
+            {colleges.map((c) => (
+              <option key={c} value={c}>
+                {c}
+              </option>
+            ))}
+          </select>
+        </label>
+        <label className="flex flex-col gap-1 text-xs font-medium text-slate-600">
+          Status
+          <select value={status} onChange={(e) => setStatus(e.target.value as StatusFilter)} className={cn(field, "w-48")}>
+            <option value="all">All</option>
+            <option value="action">Needs action</option>
+            <option value="method_needed">Method needed</option>
+            <option value="not_published">Not published</option>
+            <option value="republish_needed">Method changed</option>
+            <option value="published">Published</option>
+            <option value="running">Semester running</option>
+          </select>
+        </label>
+      </div>
+
+      <section aria-label="Batches with Final Skill Assessment data" className="overflow-hidden rounded-xl border border-slate-200 bg-white shadow-sm">
+        <div className="flex flex-wrap items-baseline justify-between gap-2 border-b border-slate-200 px-4 py-3">
+          <h2 className="text-sm font-semibold text-slate-900">Batches</h2>
+          <p className="text-xs text-slate-600" aria-live="polite">{statusSummary(shown)}</p>
+        </div>
+        <div className="overflow-x-auto">
+          <table className="w-full min-w-[840px] border-collapse">
+            <thead className="bg-slate-50">
+              <tr>
+                <th className={th}>College · Batch</th>
+                <th className={th}>Semester</th>
+                <th className={th}>Ends</th>
+                <th className={th}>SPI method</th>
+                <th className={cn(th, "text-right")}>Students</th>
+                <th className={cn(th, "text-right")}>Got SPI</th>
+                <th className={th}>Status</th>
+                <th className={th}><span className="sr-only">Open</span></th>
+              </tr>
+            </thead>
+            <tbody>
+              {shown.length === 0 && (
+                <tr>
+                  <td colSpan={8} className="px-4 py-10 text-center text-sm text-slate-500">
+                    {rows.length === 0 ? "No Final Skill Assessment data yet." : "No batch matches these filters."}
+                  </td>
+                </tr>
+              )}
+              {shown.map((s) => {
+                const st = batchStatus(s);
+                const v = s.runs[0];
+                return (
+                  <tr key={scopeKey(s)} className="border-t border-slate-100">
+                    <td className="max-w-[320px] px-3 py-2.5 text-sm">
+                      <span className="block truncate font-medium text-slate-900" title={s.college}>{s.college}</span>
+                      <span className="block truncate text-xs text-slate-600" title={s.batch}>{s.batch}</span>
+                    </td>
+                    <td className={td}>{s.semester}</td>
+                    <td className={td}>{fmtDay(s.semesterEnd)}</td>
+                    <td className="px-3 py-2"><MethodSelect scope={s} label={`SPI method for ${s.college} ${s.batch} ${s.semester}`} /></td>
+                    <td className={cn(td, "text-right tabular-nums")}>{v ? v.students.toLocaleString("en-IN") : s.fsaStudents.toLocaleString("en-IN")}</td>
+                    <td className={cn(td, "text-right tabular-nums")}>{v ? v.withSpi.toLocaleString("en-IN") : "–"}</td>
+                    <td className="px-3 py-2"><StatusChip status={st} /></td>
+                    <td className="px-3 py-2 text-right">
+                      <Button variant="outline" size="sm" onClick={() => onOpen(s)} aria-label={`Open ${s.college} ${s.batch} ${s.semester}`}>
+                        Open
+                      </Button>
+                    </td>
+                  </tr>
+                );
+              })}
+            </tbody>
+          </table>
+        </div>
+      </section>
+    </div>
+  );
+}
+
+/* ------------------------------------------------------------------ */
+/*  Batch detail                                                       */
+/* ------------------------------------------------------------------ */
+
+function Card({ label, value, sub, tone }: { label: string; value: string; sub?: string; tone?: string }) {
+  return (
+    <div className="flex flex-col gap-1 rounded-xl border border-slate-200 bg-white px-4 py-3 shadow-sm">
+      <span className="text-xs font-medium text-slate-600">{label}</span>
+      <span className={cn("text-2xl font-bold tabular-nums tracking-tight text-slate-900", tone)}>{value}</span>
+      {sub && <span className="text-xs text-slate-600">{sub}</span>}
+    </div>
+  );
+}
+
+const n = (v: number) => v.toLocaleString("en-IN");
+
+function StatsView({ stats }: { stats: FinalSpiStats }) {
+  return (
+    <>
+      <div className="grid grid-cols-[repeat(auto-fit,minmax(150px,1fr))] gap-3">
+        <Card label="Students" value={n(stats.students)} />
+        <Card label="Got SPI" value={n(stats.withSpi)} tone="text-emerald-700" />
+        <Card label="On hold (Skill Debt)" value={n(stats.onHold)} tone="text-orange-700" />
+        <Card label="No FSA data" value={n(stats.noFsa)} />
+        <Card label="Students with SPI ≥ 7" value={pct(stats.spiAtLeast7Pct)} sub={`${n(stats.spiAtLeast7)} of ${n(stats.cohort)} with FSA data`} />
+        <Card label="Assessment pass rate" value={pct(stats.passRatePct)} sub={`${n(stats.fsaPassed)} of ${n(stats.fsaWritten)} FSAs written`} />
+      </div>
+      {stats.courses.length > 0 && (
+        <section aria-label="Pass rate by course" className="rounded-xl border border-slate-200 bg-white p-4 shadow-sm">
+          <h3 className="mb-3 text-sm font-semibold text-slate-900">Pass rate by course (FSA 50% or more)</h3>
+          <ul className="grid gap-2.5">
+            {stats.courses.map((c) => {
+              const v = c.passRatePct ?? 0;
+              return (
+                <li key={c.name} className="grid grid-cols-[minmax(140px,280px)_1fr_auto] items-center gap-3 text-sm">
+                  <span className="truncate text-slate-800" title={c.name}>{c.name}</span>
+                  <span className="h-2.5 overflow-hidden rounded-full bg-slate-100" aria-hidden>
+                    <span className={cn("block h-full rounded-full", v < 50 ? "bg-orange-600" : "bg-blue-600")} style={{ width: `${Math.min(100, v)}%` }} />
+                  </span>
+                  <span className="w-28 text-right tabular-nums text-slate-700">
+                    <b className="text-slate-900">{pct(c.passRatePct)}</b> · {n(c.passed)}/{n(c.written)}
+                  </span>
+                </li>
+              );
+            })}
+          </ul>
+        </section>
+      )}
+    </>
+  );
+}
+
+const STUDENT_STATUS: Record<FinalSpiStudentRow["status"], { label: string; tone: string }> = {
+  spi: { label: "Got SPI", tone: "bg-emerald-100 text-emerald-800" },
+  on_hold: { label: "On hold", tone: "bg-orange-100 text-orange-900" },
+  no_fsa: { label: "No FSA", tone: "bg-slate-100 text-slate-700" },
+};
+
+function StudentsTable({ rows }: { rows: FinalSpiStudentRow[] }) {
+  const [status, setStatus] = useState<StudentFilter>("all");
+  const [q, setQ] = useState("");
+  const [page, setPage] = useState(1);
+  const sorted = useMemo(() => sortStudents(rows), [rows]);
+  const shown = filterStudents(sorted, status, q);
+  const pages = Math.max(1, Math.ceil(shown.length / PAGE));
+  const current = Math.min(page, pages);
+  useEffect(() => setPage(1), [status, q]);
+  return (
+    <section aria-label="Students" className="overflow-hidden rounded-xl border border-slate-200 bg-white shadow-sm">
+      <div className="flex flex-wrap items-end justify-between gap-3 border-b border-slate-200 px-4 py-3">
+        <h3 className="text-sm font-semibold text-slate-900">Students</h3>
+        <div className="flex flex-wrap items-end gap-3">
+          <label className="flex flex-col gap-1 text-xs font-medium text-slate-600">
+            Student ID
+            <input type="search" value={q} onChange={(e) => setQ(e.target.value)} placeholder="Search ID" className={cn(field, "h-9 w-56")} />
+          </label>
+          <label className="flex flex-col gap-1 text-xs font-medium text-slate-600">
+            Status
+            <select value={status} onChange={(e) => setStatus(e.target.value as StudentFilter)} className={cn(field, "h-9")}>
+              <option value="all">All</option>
+              <option value="spi">Got SPI</option>
+              <option value="on_hold">On hold</option>
+              <option value="no_fsa">No FSA</option>
+            </select>
+          </label>
+        </div>
+      </div>
+      <div className="overflow-x-auto">
+        <table className="w-full min-w-[720px] border-collapse">
+          <thead className="bg-slate-50">
+            <tr>
+              <th className={th}>Student ID</th>
+              <th className={th}>Status</th>
+              <th className={cn(th, "text-right")}>SPI</th>
+              <th className={th}>Skill Debt courses</th>
+            </tr>
+          </thead>
+          <tbody>
+            {shown.length === 0 && (
+              <tr>
+                <td colSpan={4} className="px-4 py-8 text-center text-sm text-slate-500">No student matches.</td>
+              </tr>
+            )}
+            {shown.slice((current - 1) * PAGE, current * PAGE).map((r) => (
+              <tr key={r.studentId} className="border-t border-slate-100">
+                <td className={cn(td, "font-mono text-[13px]")}>{r.studentId}</td>
+                <td className="px-3 py-2">
+                  <span className={cn("inline-flex rounded-full px-2.5 py-0.5 text-xs font-semibold", STUDENT_STATUS[r.status].tone)}>{STUDENT_STATUS[r.status].label}</span>
+                </td>
+                <td className={cn(td, "text-right font-semibold tabular-nums text-slate-900")}>{r.status === "spi" && r.spi != null ? r.spi.toFixed(2) : "–"}</td>
+                <td className="whitespace-normal px-3 py-2.5 text-sm text-slate-700">{r.skillDebt.length ? r.skillDebt.map((d) => `${d.name} (${d.level})`).join("; ") : "–"}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+      <div className="flex flex-wrap items-center justify-between gap-2 border-t border-slate-200 px-4 py-2.5 text-xs text-slate-600">
+        <span>
+          {n(shown.length)} {shown.length === 1 ? "student" : "students"} · On hold: the SPI is not shown to the student.
+        </span>
+        {pages > 1 && (
+          <span className="flex items-center gap-2">
+            <Button variant="outline" size="sm" disabled={current <= 1} onClick={() => setPage(current - 1)}>
+              Previous
+            </Button>
+            <span className="tabular-nums">
+              Page {current} of {pages}
+            </span>
+            <Button variant="outline" size="sm" disabled={current >= pages} onClick={() => setPage(current + 1)}>
+              Next
+            </Button>
+          </span>
+        )}
+      </div>
+    </section>
+  );
+}
+
+function ComparePanel({ scope, onClose }: { scope: FinalSpiScope; onClose: () => void }) {
+  const compare = useCompareFinalSpi();
+  const { mutate } = compare;
+  const key = scopeKey(scope);
+  // Once per batch opened (not on every list refetch, which gives a new scope object).
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  useEffect(() => mutate(scope), [mutate, key]);
+  const d = compare.data;
+  const rows: [string, (s: FinalSpiStats) => string][] = [
+    ["Got SPI", (s) => n(s.withSpi)],
+    ["On hold (Skill Debt)", (s) => n(s.onHold)],
+    ["No FSA data", (s) => n(s.noFsa)],
+    ["Students with SPI ≥ 7", (s) => `${pct(s.spiAtLeast7Pct)} (${n(s.spiAtLeast7)})`],
+  ];
+  return (
+    <section aria-label="Compare SPI methods" className="overflow-hidden rounded-xl border border-indigo-200 bg-white shadow-sm">
+      <div className="flex items-center justify-between gap-3 border-b border-slate-200 px-4 py-3">
+        <h3 className="text-sm font-semibold text-slate-900">Compare methods · nothing is saved</h3>
+        <Button variant="ghost" size="sm" onClick={onClose}>
+          Close
+        </Button>
+      </div>
+      {compare.isPending && (
+        <div className="grid gap-2 p-4" aria-busy>
+          <Skeleton className="h-6 w-full" />
+          <Skeleton className="h-6 w-full" />
+          <Skeleton className="h-6 w-2/3" />
+        </div>
+      )}
+      {compare.isError && <p className="px-4 py-6 text-sm text-red-700" role="alert">{compare.error.message}</p>}
+      {d && (
+        <div className="overflow-x-auto">
+          <table className="w-full min-w-[520px] border-collapse">
+            <thead className="bg-slate-50">
+              <tr>
+                <th className={th}><span className="sr-only">Measure</span></th>
+                {(["fsa_only", "full"] as SpiMethod[]).map((m) => (
+                  <th key={m} className={cn(th, "text-right normal-case tracking-normal")}>
+                    <span className="block text-[13px] text-slate-900">{METHOD_LABEL[m]}</span>
+                    <span className="block font-normal text-slate-600">{METHOD_DETAIL[m]}</span>
+                  </th>
+                ))}
+              </tr>
+            </thead>
+            <tbody>
+              {rows.map(([label, get]) => (
+                <tr key={label} className="border-t border-slate-100">
+                  <td className={td}>{label}</td>
+                  <td className={cn(td, "text-right font-semibold tabular-nums text-slate-900")}>{get(d.fsa_only)}</td>
+                  <td className={cn(td, "text-right font-semibold tabular-nums text-slate-900")}>{get(d.full)}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+          <p className="border-t border-slate-100 px-4 py-2.5 text-xs text-slate-600">The pass rate is the same for both: it counts FSA scores only ({pct(d.fsa_only.passRatePct)}).</p>
+        </div>
+      )}
+    </section>
+  );
+}
+
+function BatchDetail({ scope, onBack }: { scope: FinalSpiScope; onBack: () => void }) {
+  const { toast } = useToast();
+  const status = batchStatus(scope);
+  const latest = scope.runs[0] ?? null;
+  const version = useFinalSpiVersion(latest?.id ?? null);
+  const preview = usePreviewFinalSpi();
+  const publish = usePublishFinalSpi();
+  const [previewData, setPreviewData] = useState<FinalSpiPreview | null>(null);
+  const [compareOpen, setCompareOpen] = useState(false);
+  const [confirmOpen, setConfirmOpen] = useState(false);
+  const [note, setNote] = useState("");
+  const blocked = publishBlockedReason(scope);
+  const title = `${scope.college} · ${scope.batch} · ${scope.semester}`;
+
+  // A preview belongs to the method it was made with: drop it when the method changes.
+  useEffect(() => setPreviewData(null), [scope.method, scope.methodSet]);
+
+  const runPreview = async () => {
+    try {
+      setPreviewData(await preview.mutateAsync({ scope, method: scope.methodSet && scope.method ? scope.method : "fsa_only" }));
+    } catch (e) {
+      toast({ title: "Preview failed", description: (e as Error).message, variant: "destructive" });
+    }
+  };
+  const runPublish = async () => {
+    try {
+      const r = await publish.mutateAsync({ ...scope, note: note.trim() || undefined });
+      toast({ title: `Published version #${r.runId}`, description: `${n(r.withSpi)} with SPI · ${n(r.onHold)} on hold · ${n(r.noFsa)} no FSA` });
+      setConfirmOpen(false);
+      setNote("");
+      setPreviewData(null);
+    } catch (e) {
+      toast({ title: "Not published", description: (e as Error).message, variant: "destructive" });
+    }
+  };
+
+  const line =
+    status === "running"
+      ? `Semester ends ${fmtDay(scope.semesterEnd)}. Publish after it ends.`
+      : latest
+        ? `Students see version #${latest.id} · ${fmtDay(latest.createdAt)} · ${METHOD_LABEL[latest.method]}`
+        : "Students don't see Final SPI yet";
+  const shownStats = previewData?.stats ?? version.data?.stats ?? null;
+  const shownRows = previewData?.rows ?? version.data?.rows ?? null;
+
+  return (
+    <div className="flex flex-col gap-4">
+      <div className="flex flex-wrap items-center gap-3">
+        <Button variant="outline" size="sm" onClick={onBack}>
+          <ArrowLeft className="mr-1.5 h-4 w-4" aria-hidden />
+          All batches
+        </Button>
+        <h2 className="text-lg font-bold text-slate-900">{title}</h2>
+      </div>
+
+      <section aria-label="Publish Final SPI" className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-slate-200 bg-white px-4 py-3 shadow-sm">
+        <div className="flex flex-wrap items-center gap-2.5">
+          <StatusChip status={status} />
+          <span className="text-sm text-slate-700">{line}</span>
+        </div>
+        <div className="flex flex-wrap items-center gap-2">
+          <MethodSelect scope={scope} label="SPI method" />
+          <Button variant="outline" size="sm" onClick={() => setCompareOpen((v) => !v)} aria-expanded={compareOpen}>
+            <GitCompare className="mr-1.5 h-4 w-4" aria-hidden />
+            Compare
+          </Button>
+          <Button variant="outline" size="sm" onClick={() => void runPreview()} disabled={preview.isPending}>
+            <Eye className="mr-1.5 h-4 w-4" aria-hidden />
+            {preview.isPending ? "Working…" : "Preview"}
+          </Button>
+          {latest ? (
+            <Button variant="outline" size="sm" asChild>
+              <a href={`/api/admin/final-spi/runs/${latest.id}/csv`}>
+                <Download className="mr-1.5 h-4 w-4" aria-hidden />
+                CSV
+              </a>
+            </Button>
+          ) : (
+            <Button variant="outline" size="sm" disabled={!previewData} onClick={() => previewData && downloadCsv(previewData.csv, csvName(scope, "preview"))} title={previewData ? undefined : "Preview first"}>
+              <Download className="mr-1.5 h-4 w-4" aria-hidden />
+              CSV
+            </Button>
+          )}
+          <span title={blocked ?? undefined}>
+            <Button size="sm" variant={latest ? "outline" : "default"} disabled={blocked != null || publish.isPending} onClick={() => setConfirmOpen(true)}>
+              <Send className="mr-1.5 h-4 w-4" aria-hidden />
+              {latest ? "Re-publish" : "Publish"}
+            </Button>
+          </span>
+        </div>
+      </section>
+      {blocked && status !== "published" && <p className="-mt-2 text-xs text-slate-600">{blocked}.</p>}
+      {status === "republish_needed" && scope.method && latest && (
+        <p className="rounded-lg bg-orange-50 px-3 py-2 text-sm text-orange-900" role="status">
+          Method is now {METHOD_LABEL[scope.method]}. Students still see version #{latest.id} ({METHOD_LABEL[latest.method]}) until you re-publish.
+        </p>
+      )}
+
+      {compareOpen && <ComparePanel scope={scope} onClose={() => setCompareOpen(false)} />}
+
+      {previewData && (
+        <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-indigo-200 bg-indigo-50 px-3 py-2 text-sm text-indigo-950" role="status">
+          <span>
+            Preview · {METHOD_LABEL[previewData.method]} · not saved, students see nothing.
+          </span>
+          <Button variant="ghost" size="sm" onClick={() => setPreviewData(null)}>
+            {latest ? "Back to published version" : "Close preview"}
+          </Button>
+        </div>
+      )}
+      {previewData && previewData.unmatchedFinalCourses.length > 0 && (
+        <p className="rounded-lg bg-amber-50 px-3 py-2 text-sm text-amber-900">
+          FSA courses not mapped to a report course: {previewData.unmatchedFinalCourses.join(", ")}. Map them on SA Course Mapping before publishing.
+        </p>
+      )}
+      {previewData && previewData.finalWithoutReport > 0 && (
+        <p className="rounded-lg bg-amber-50 px-3 py-2 text-sm text-amber-900">{n(previewData.finalWithoutReport)} students wrote an FSA but have no saved report for this semester; they are not in the numbers.</p>
+      )}
+
+      {shownStats && shownRows ? (
+        <>
+          <StatsView stats={shownStats} />
+          <StudentsTable key={previewData ? "preview" : `v${latest?.id}`} rows={shownRows} />
+        </>
+      ) : latest && version.isLoading ? (
+        <div className="grid gap-3" aria-busy>
+          <Skeleton className="h-24 w-full" />
+          <Skeleton className="h-48 w-full" />
+        </div>
+      ) : latest && version.isError ? (
+        <p className="rounded-lg bg-red-50 px-3 py-2 text-sm text-red-700" role="alert">{version.error.message}</p>
+      ) : (
+        <div className="rounded-xl border border-dashed border-slate-300 bg-white px-4 py-10 text-center text-sm text-slate-600">
+          Not published yet. Use <b>Preview</b> to see the numbers before publishing.
+        </div>
+      )}
+
+      <Dialog open={confirmOpen} onOpenChange={(o) => !publish.isPending && setConfirmOpen(o)}>
+        <DialogContent className="max-w-lg">
+          <DialogHeader>
+            <DialogTitle>{latest ? "Re-publish Final SPI?" : "Publish Final SPI?"}</DialogTitle>
+            <DialogDescription>{title}</DialogDescription>
+          </DialogHeader>
+          <ul className="list-disc space-y-1 pl-5 text-sm text-slate-700">
+            <li>Method: {scope.method ? `${METHOD_LABEL[scope.method]} (${METHOD_DETAIL[scope.method]})` : "—"}.</li>
+            <li>{latest ? "This replaces what students see. The earlier version is kept." : "Students see it on their report straight away."}</li>
+            <li>F or Ab in any course puts the SPI on hold (Skill Debt).</li>
+          </ul>
+          <div className="grid gap-1.5">
+            <Label htmlFor="final-spi-note">Note (optional)</Label>
+            <Textarea id="final-spi-note" value={note} onChange={(e) => setNote(e.target.value)} maxLength={500} rows={2} placeholder="e.g. Approved by Academics on 30 Nov" />
+          </div>
+          <DialogFooter>
+            <Button variant="outline" onClick={() => setConfirmOpen(false)} disabled={publish.isPending}>
+              Cancel
+            </Button>
+            <Button onClick={() => void runPublish()} disabled={publish.isPending}>
+              {publish.isPending ? "Publishing…" : latest ? "Re-publish" : "Publish"}
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+    </div>
+  );
+}
+
+/* ------------------------------------------------------------------ */
+/*  Tab                                                                */
+/* ------------------------------------------------------------------ */
+
+/** SPI Record Dashboard → Final SPI (Super Admin): every batch with FSA data, its method, and publishing. */
+export function FinalSpiTab() {
+  const { data, isLoading, isError, error } = useFinalSpiScopes();
+  const [openKey, setOpenKey] = useState<string | null>(null);
+  const rows = data?.rows ?? [];
+  const open = openKey ? rows.find((r) => scopeKey(r) === openKey) ?? null : null;
+
+  if (isLoading)
+    return (
+      <div className="grid gap-3 pt-4" aria-busy>
+        <Skeleton className="h-10 w-full max-w-xl" />
+        <Skeleton className="h-64 w-full" />
+      </div>
+    );
+  if (isError)
+    return (
+      <p className="mt-4 rounded-lg bg-red-50 px-3 py-2 text-sm text-red-700" role="alert">
+        {(error as Error)?.message ?? "Failed to load"}
+      </p>
+    );
+  return (
+    <div className="pt-4">
+      {open ? (
+        <BatchDetail
+          scope={open}
+          onBack={() => {
+            setOpenKey(null);
+            window.scrollTo({ top: 0 });
+          }}
+        />
+      ) : (
+        <BatchList
+          rows={rows}
+          onOpen={(s) => {
+            setOpenKey(scopeKey(s));
+            window.scrollTo({ top: 0 });
+          }}
+        />
+      )}
+    </div>
+  );
+}

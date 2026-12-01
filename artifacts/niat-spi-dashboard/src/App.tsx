@@ -25,7 +25,6 @@ const BigQueryExplorer = lazy(() => import("@/pages/BigQueryExplorer"));
 const AdminUsers = lazy(() => import("@/pages/AdminUsers"));
 const AdminCampuses = lazy(() => import("@/pages/AdminCampuses"));
 const AdminSaCourseMap = lazy(() => import("@/pages/AdminSaCourseMap"));
-const AdminFinalSpi = lazy(() => import("@/pages/AdminFinalSpi"));
 const AttendanceRequests = lazy(() => import("@/pages/AttendanceRequests"));
 const StudentAttendanceStats = lazy(() => import("@/pages/StudentAttendanceStats"));
 const SpiRecordDashboard = lazy(() => import("@/pages/SpiRecordDashboard"));
@@ -287,10 +286,9 @@ function Router() {
             <AdminSaCourseMap />
           </Protected>
         </Route>
+        {/* Final SPI moved to the SPI Record Dashboard (Final SPI tab). */}
         <Route path="/admin/final-spi">
-          <Protected superadminOnly>
-            <AdminFinalSpi />
-          </Protected>
+          <Redirect to="/dashboard/spi-record?tab=final" replace />
         </Route>
 
         {/* 404 fallback — keep last */}

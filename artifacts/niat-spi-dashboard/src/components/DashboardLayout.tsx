@@ -25,7 +25,6 @@ import {
   PanelLeftClose,
   PanelLeftOpen,
   Link2,
-  Award,
 } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { roleLabel } from "@/lib/roleLabels";
@@ -327,14 +326,6 @@ function SidebarInner({
                 collapsed={collapsed}
               />
             ))}
-            {user?.role === "superadmin" && (
-              <NavItemLink
-                item={{ label: "Final SPI", href: "/admin/final-spi", icon: Award }}
-                active={location === "/admin/final-spi"}
-                onNavigate={onNavigate}
-                collapsed={collapsed}
-              />
-            )}
           </>
         )}
       </nav>

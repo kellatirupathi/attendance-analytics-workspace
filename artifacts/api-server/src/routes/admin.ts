@@ -24,8 +24,9 @@ import { omitExcludedInstitutes, isExcludedInstitute } from "../lib/excludedInst
 import { cacheDeletePrefix } from "../lib/cache.js";
 import { listSaCourseMap, saCourseMapToConfirm, setSaCourseMapping } from "../lib/saCourseMapAdmin.js";
 import { parseMappingInput } from "../lib/saCourseMapAdminModel.js";
-import { computeScope, generateFinalSpi, listFinalSpiScopes, markFinalSpiRun, runResults } from "../lib/finalSpiStore.js";
-import { finalSpiCsv } from "../lib/fsaOnlySpi.js";
+import { computeScope, listFinalSpiScopes, publishFinalSpi, runResults, setFinalSpiMethod } from "../lib/finalSpiStore.js";
+import { finalSpiCsv, finalSpiStats, isSpiMethod, type FinalSpiResult, type SpiMethod } from "../lib/fsaOnlySpi.js";
+import { getSkillAssessmentRows } from "../lib/queries.js";
 
 const router = Router();
 
@@ -120,7 +121,7 @@ router.patch("/sa-course-map", async (req, res): Promise<void> => {
   }
 });
 
-// Final SPI (FSA only, fsaOnlySpi.ts): Super Admin only. List batches with Final data, preview, generate, mark final.
+// Final SPI (fsaOnlySpi.ts): Super Admin only. List batches with Final data, set the method, preview, compare, publish.
 function superadminOnly(req: import("express").Request, res: import("express").Response): boolean {
   if (req.session?.role === "superadmin") return true;
   res.status(403).json({ error: "Super Admin only" });
@@ -144,6 +145,24 @@ router.get("/final-spi", async (req, res): Promise<void> => {
   }
 });
 
+/** A student row of the batch detail: enough for the table, not the whole result. */
+function studentRows(results: { student: string; result: FinalSpiResult }[]) {
+  return results.map(({ student, result }) => ({
+    studentId: student,
+    status: result.status,
+    spi: result.spi,
+    skillDebt: result.skillDebt,
+  }));
+}
+
+/** The method a preview uses: the one asked for, else the batch's, else FSA only. */
+async function previewMethod(scope: { college: string; batch: string; semester: string }, asked: unknown): Promise<SpiMethod> {
+  if (isSpiMethod(asked)) return asked;
+  const row = (await listFinalSpiScopes()).find((s) => s.college === scope.college && s.batch === scope.batch && s.semester === scope.semester);
+  return row?.method ?? "fsa_only";
+}
+
+// Preview: nothing is saved, students see nothing.
 router.post("/final-spi/preview", async (req, res): Promise<void> => {
   if (!superadminOnly(req, res)) return;
   const scope = readScope(req.body);
@@ -152,15 +171,54 @@ router.post("/final-spi/preview", async (req, res): Promise<void> => {
     return;
   }
   try {
-    const { results, ...summary } = await computeScope(scope);
-    res.json({ ...summary, csv: finalSpiCsv(scope, results) });
+    const method = await previewMethod(scope, (req.body as { method?: unknown })?.method);
+    const { results, ...summary } = await computeScope(scope, method);
+    res.json({ ...summary, rows: studentRows(results), csv: finalSpiCsv(scope, results) });
   } catch (err) {
     req.log.error({ err }, "Error previewing Final SPI");
     res.status(500).json({ error: "Failed to preview" });
   }
 });
 
-router.post("/final-spi/generate", async (req, res): Promise<void> => {
+// Compare: both methods side by side for one batch, nothing saved. One BigQuery read for both.
+router.post("/final-spi/compare", async (req, res): Promise<void> => {
+  if (!superadminOnly(req, res)) return;
+  const scope = readScope(req.body);
+  if (!scope) {
+    res.status(400).json({ error: "college, batch and semester are required" });
+    return;
+  }
+  try {
+    const finals = await getSkillAssessmentRows("all", "final");
+    const [fsaOnly, full] = await Promise.all([computeScope(scope, "fsa_only", finals), computeScope(scope, "full", finals)]);
+    res.json({ fsa_only: fsaOnly.stats, full: full.stats });
+  } catch (err) {
+    req.log.error({ err }, "Error comparing Final SPI methods");
+    res.status(500).json({ error: "Failed to compare" });
+  }
+});
+
+// The SPI method of one batch: "fsa_only", "full" or null (not decided). Used by the next Publish.
+router.put("/final-spi/method", async (req, res): Promise<void> => {
+  if (!superadminOnly(req, res)) return;
+  const scope = readScope(req.body);
+  const method = (req.body as { method?: unknown })?.method ?? null;
+  if (!scope || (method !== null && !isSpiMethod(method))) {
+    res.status(400).json({ error: "college, batch, semester and method (fsa_only, full or null) are required" });
+    return;
+  }
+  try {
+    await setFinalSpiMethod(scope, method, req.session?.email ?? null);
+    req.log.info({ scope, method, by: req.session?.email }, "Final SPI method set");
+    res.json({ ok: true, method });
+  } catch (err) {
+    req.log.error({ err }, "Error setting the Final SPI method");
+    res.status(500).json({ error: "Failed to save the method" });
+  }
+});
+
+// Publish: saves a new version with the batch's method; students see it at once.
+router.post("/final-spi/publish", async (req, res): Promise<void> => {
   if (!superadminOnly(req, res)) return;
   const scope = readScope(req.body);
   if (!scope) {
@@ -169,38 +227,34 @@ router.post("/final-spi/generate", async (req, res): Promise<void> => {
   }
   const note = typeof (req.body as { note?: unknown })?.note === "string" ? String((req.body as { note: string }).note).slice(0, 500) : null;
   try {
-    const result = await generateFinalSpi(scope, { by: req.session?.email ?? null, note });
+    const result = await publishFinalSpi(scope, { by: req.session?.email ?? null, note });
     if (!result.ok) {
       res.status(409).json({ error: result.error });
       return;
     }
     const { results: _r, ...summary } = result.summary;
-    req.log.info({ scope, runId: result.runId, by: req.session?.email }, "Final SPI generated");
+    req.log.info({ scope, runId: result.runId, by: req.session?.email }, "Final SPI published");
     res.json({ runId: result.runId, ...summary });
   } catch (err) {
-    req.log.error({ err }, "Error generating Final SPI");
-    res.status(500).json({ error: "Failed to generate" });
+    req.log.error({ err }, "Error publishing Final SPI");
+    res.status(500).json({ error: "Failed to publish" });
   }
 });
 
-router.post("/final-spi/runs/:id/final", async (req, res): Promise<void> => {
+// One published version: its numbers and student rows (the batch detail).
+router.get("/final-spi/runs/:id", async (req, res): Promise<void> => {
   if (!superadminOnly(req, res)) return;
   const id = Number(req.params["id"]);
-  if (!Number.isInteger(id) || id <= 0) {
-    res.status(400).json({ error: "Invalid run" });
-    return;
-  }
   try {
-    const ok = await markFinalSpiRun(id, req.session?.email ?? null);
-    if (!ok) {
-      res.status(404).json({ error: "Run not found or already final" });
+    const run = Number.isInteger(id) && id > 0 ? await runResults(id) : null;
+    if (!run) {
+      res.status(404).json({ error: "Version not found" });
       return;
     }
-    req.log.info({ runId: id, by: req.session?.email }, "Final SPI run marked final");
-    res.json({ ok: true });
+    res.json({ runId: id, scope: run.scope, method: run.method, stats: finalSpiStats(run.results.map((r) => r.result)), rows: studentRows(run.results) });
   } catch (err) {
-    req.log.error({ err }, "Error marking a Final SPI run final");
-    res.status(500).json({ error: "Failed to mark final" });
+    req.log.error({ err }, "Error reading a Final SPI version");
+    res.status(500).json({ error: "Failed to read the version" });
   }
 });
 

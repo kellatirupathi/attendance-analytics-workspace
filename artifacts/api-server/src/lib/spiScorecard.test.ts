@@ -428,6 +428,124 @@ test("FSA-only SPI CSV: one row per student, values with commas quoted", () => {
   const csv = finalSpiCsv({ college: "X", batch: "X Batch -1", semester: "Semester 3" }, [{ student: "s1", result: r }]);
   const lines = csv.replace(/^\uFEFF/, "").split("\r\n");
   assert.equal(lines.length, 2);
-  assert.ok(lines[1]!.startsWith("X,X Batch -1,Semester 3,s1,on_hold,0,0,2,"));
+  assert.ok(lines[1]!.startsWith("X,X Batch -1,Semester 3,FSA only,s1,on_hold,0,0,2,"));
   assert.ok(lines[1]!.includes('"A, B (F)"'));
+  assert.ok(lines[0]!.includes("SPI method"));
+});
+
+import { courseScoreFor, finalSpiStats, isSpiMethod, methodOfRules, FSA_ONLY_RULES_VERSION, FULL_RULES_VERSION } from "./fsaOnlySpi.js";
+
+const fsa = (course: string, scorePct: number | null, attempted = true) => ({ course, held: true, attempted, scorePct });
+
+test("Full method: course score = CQ 10 + MQ 15 + SA 25 + FSA 50, parts below 50 earn 0", () => {
+  const c = { name: "A", weight: 4, classroom: { avgPct: 80 }, module: { avgPct: 60 }, skillAssessment: { avgPct: 70 } };
+  // (80×10 + 60×15 + 70×25 + 90×50) ÷ 100 = (800 + 900 + 1750 + 4500) ÷ 100 = 79.5 → B 8
+  assert.equal(courseScoreFor("full", 90, c), 79.5);
+  const r = buildFinalSpi([c], [fsa("A", 90)], "full");
+  assert.equal(r.courses[0]!.courseScore, 79.5);
+  assert.equal(r.courses[0]!.level, "B");
+  assert.equal(r.spi, 8);
+  assert.equal(r.method, "full");
+  assert.equal(r.rulesVersion, FULL_RULES_VERSION);
+  // A part below 50 earns 0 but its weight stays: MQ 40 → (800 + 0 + 1750 + 4500) ÷ 100 = 70.5 → B
+  assert.equal(courseScoreFor("full", 90, { ...c, module: { avgPct: 40 } }), 70.5);
+});
+
+test("Full method: parts not held are left out and the rest re-scaled to 100", () => {
+  // Only FSA: same as FSA only.
+  assert.equal(courseScoreFor("full", 84, { name: "A", weight: 1 }), 84);
+  // CQ + FSA: (80×10 + 90×50) ÷ 60 = 88.33
+  assert.equal(courseScoreFor("full", 90, { name: "A", weight: 1, classroom: { avgPct: 80 }, module: null, skillAssessment: null }), 88.33);
+  // A part with a non-number score is ignored, not NaN.
+  assert.equal(courseScoreFor("full", 90, { name: "A", weight: 1, classroom: { avgPct: Number.NaN } }), 90);
+});
+
+test("Full method: FSA below 50 is F (Skill Debt) even when the other parts lift the score above 50", () => {
+  const c = { name: "A", weight: 2, classroom: { avgPct: 100 }, module: { avgPct: 100 }, skillAssessment: { avgPct: 100 } };
+  // (1000 + 1500 + 2500 + 0) ÷ 100 = 50 would be D, but FSA 40 < 50.
+  const r = buildFinalSpi([c], [fsa("A", 40)], "full");
+  assert.equal(r.courses[0]!.courseScore, 50);
+  assert.equal(r.courses[0]!.level, "F");
+  assert.equal(r.status, "on_hold");
+  // FSA exactly 50 passes: (1000 + 1500 + 2500 + 2500) ÷ 100 = 75 → B
+  assert.equal(buildFinalSpi([c], [fsa("A", 50)], "full").courses[0]!.level, "B");
+  // Absent from FSA: Ab, whatever CQ / MQ / SA are.
+  const ab = buildFinalSpi([c], [fsa("A", null, false)], "full");
+  assert.equal(ab.courses[0]!.level, "Ab");
+  assert.equal(ab.courses[0]!.courseScore, null);
+  // No FSA at all: no SPI from CQ / MQ / SA alone.
+  assert.equal(buildFinalSpi([c], [], "full").status, "no_fsa");
+});
+
+test("Full vs FSA only on the same student: CQ / MQ / SA change the level", () => {
+  const c = { name: "A", weight: 3, classroom: { avgPct: 30 }, module: { avgPct: 30 }, skillAssessment: { avgPct: 30 } };
+  // FSA only: 92 → A+ 10. Full: (0 + 0 + 0 + 92×50) ÷ 100 = 46 but FSA ≥ 50 → level from 46 = F.
+  assert.equal(buildFinalSpi([c], [fsa("A", 92)], "fsa_only").courses[0]!.level, "A+");
+  const full = buildFinalSpi([c], [fsa("A", 92)], "full");
+  assert.equal(full.courses[0]!.courseScore, 46);
+  assert.equal(full.courses[0]!.level, "F");
+  assert.equal(full.status, "on_hold");
+});
+
+test("FSA only keeps its old numbers (course score = FSA score) and default method", () => {
+  const r = buildFinalSpi([{ name: "A", weight: 1, classroom: { avgPct: 10 } }], [fsa("A", 77)]);
+  assert.equal(r.method, "fsa_only");
+  assert.equal(r.rulesVersion, FSA_ONLY_RULES_VERSION);
+  assert.equal(r.courses[0]!.courseScore, 77);
+  assert.equal(r.courses[0]!.level, "B");
+});
+
+test("Method helpers: parse and read the method of a stored version", () => {
+  assert.equal(isSpiMethod("fsa_only"), true);
+  assert.equal(isSpiMethod("full"), true);
+  for (const bad of ["", "FULL", null, undefined, 1, "not_decided"]) assert.equal(isSpiMethod(bad), false);
+  assert.equal(methodOfRules(FULL_RULES_VERSION), "full");
+  assert.equal(methodOfRules(FSA_ONLY_RULES_VERSION), "fsa_only");
+  // Versions saved before methods existed were FSA only.
+  assert.equal(methodOfRules("fsa-only-2026-11-30"), "fsa_only");
+  assert.equal(methodOfRules(null), "fsa_only");
+});
+
+test("Final SPI stats: % SPI ≥ 7 over students with FSA data, pass rate over FSAs written", () => {
+  const courses = [{ name: "A", weight: 2 }, { name: "B", weight: 2 }];
+  const results = [
+    buildFinalSpi(courses, [fsa("A", 95), fsa("B", 90)]), // spi 10
+    buildFinalSpi(courses, [fsa("A", 55), fsa("B", 52)]), // spi 6 (< 7)
+    buildFinalSpi(courses, [fsa("A", 80), fsa("B", 30)]), // on hold
+    buildFinalSpi(courses, [fsa("A", null, false), fsa("B", 70)]), // on hold (Ab)
+    buildFinalSpi(courses, []), // no FSA
+  ];
+  const s = finalSpiStats(results);
+  assert.equal(s.students, 5);
+  assert.equal(s.withSpi, 2);
+  assert.equal(s.onHold, 2);
+  assert.equal(s.noFsa, 1);
+  assert.equal(s.cohort, 4);
+  assert.equal(s.spiAtLeast7, 1);
+  assert.equal(s.spiAtLeast7Pct, 25);
+  // Written 7 (absent not counted), passed 6 (30 fails) → 85.7%
+  assert.equal(s.fsaWritten, 7);
+  assert.equal(s.fsaPassed, 6);
+  assert.equal(s.fsaAbsent, 1);
+  assert.equal(s.passRatePct, 85.7);
+  assert.deepEqual(s.courses.map((c) => [c.name, c.written, c.passed, c.absent, c.passRatePct]), [["A", 3, 3, 1, 100], ["B", 4, 3, 0, 75]]);
+});
+
+test("Final SPI stats: empty batch and nobody wrote", () => {
+  const empty = finalSpiStats([]);
+  assert.equal(empty.spiAtLeast7Pct, null);
+  assert.equal(empty.passRatePct, null);
+  assert.deepEqual(empty.courses, []);
+  const absentOnly = finalSpiStats([buildFinalSpi([{ name: "A", weight: 1 }], [fsa("A", null, false)])]);
+  assert.equal(absentOnly.cohort, 1);
+  assert.equal(absentOnly.spiAtLeast7Pct, 0);
+  assert.equal(absentOnly.passRatePct, null);
+});
+
+test("Final SPI CSV: Full shows the course score; a value starting with = is quoted", () => {
+  const c = { name: "=A", weight: 1, classroom: { avgPct: 80 } };
+  const r = buildFinalSpi([c], [fsa("=A", 90)], "full");
+  const csv = finalSpiCsv({ college: "X", batch: "B", semester: "S" }, [{ student: "s1", result: r }]);
+  assert.ok(csv.includes("Full (CQ+MQ+SA+FSA)"));
+  assert.ok(csv.includes("(course 88.33)"));
 });
