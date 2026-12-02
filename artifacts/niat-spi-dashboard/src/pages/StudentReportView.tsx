@@ -1365,7 +1365,7 @@ export default function StudentReportView({ data, studentId, onSemester, updatin
         <header className="flex flex-wrap items-center gap-3.5">
           <span className="text-[#2563EB]"><Icon d={ICONS.chart} className="!h-8 !w-8" /></span>
           <div>
-            <h1 className="text-[22px] font-bold text-[#0B1F4D]">{midSemester ? "NIAT – SPI Progress Report" : "NIAT – SPI Student Report Card"}</h1>
+            <h1 className="text-[22px] font-bold text-[#0B1F4D]">{midSemester ? "NIAT – SPI Progress Report" : "NIAT – SPI Student Score Card"}</h1>
             <p className="mt-0.5 text-[13px]">
               Skill Performance Index{ended ? " · Semester Ended" : midSemester ? " · Semester in Progress" : ""}
             </p>
