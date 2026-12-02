@@ -1,3 +1,5 @@
+import { getFinalSpiAnalytics, getFinalSpiFilterOptions } from "../lib/finalSpiAnalytics.js";
+import { FINAL_BANDS, FINAL_RESULT_KINDS, FINAL_VIEW_STATUSES, type FinalBand, type FinalResultKind, type FinalViewStatus } from "../lib/finalSpiAnalyticsModel.js";
 import { Router } from "express";
 import { requireSession } from "../lib/auth.js";
 import { scopeForSession } from "../lib/rbac.js";
@@ -686,6 +688,71 @@ router.get("/spi-quiz", async (req, res): Promise<void> => {
   } catch (err) {
     req.log.error({ err }, "Error fetching SPI quiz analytics");
     if (!res.headersSent) res.status(500).json({ error: "Failed to load quiz analytics" });
+  }
+});
+
+/** Filter choices for Final SPI Analysis: college × batch × semester × section of the published Final SPI. */
+router.get("/final-spi/options", async (req, res): Promise<void> => {
+  const session = req.session!;
+  if (!QUIZ_ANALYTICS_ROLES.has(session.role as Role)) {
+    res.status(403).json({ error: "Forbidden" });
+    return;
+  }
+  const scope = scopeForSession({ role: session.role as Role, campuses: session.campuses, subjects: session.subjects });
+  try {
+    res.json({ options: await getFinalSpiFilterOptions(scope) });
+  } catch (err) {
+    req.log.error({ err }, "Error fetching Final SPI filters");
+    res.status(500).json({ error: "Failed to load filters" });
+  }
+});
+
+/**
+ * Final SPI Analysis (SPI Analytics page): who saw the "Your SPI Is Out" popup and opened the Final SPI score card,
+ * out of the students of the newest published Final SPI. `export=1` returns every student row for CSV.
+ */
+router.get("/final-spi", async (req, res): Promise<void> => {
+  const session = req.session!;
+  if (!QUIZ_ANALYTICS_ROLES.has(session.role as Role)) {
+    res.status(403).json({ error: "Forbidden" });
+    return;
+  }
+  const scope = scopeForSession({ role: session.role as Role, campuses: session.campuses, subjects: session.subjects });
+  const q = req.query as Record<string, string | string[] | undefined>;
+  const multi = (key: string): string[] => {
+    const raw = q[key];
+    return [...new Set((Array.isArray(raw) ? raw : raw ? [raw] : []).map((v) => v.trim()).filter(Boolean))];
+  };
+  const colleges = multi("college");
+  if (scope.campuses?.length && colleges.some((c) => !scope.campuses!.includes(c))) {
+    res.status(403).json({ error: "Not permitted for this campus" });
+    return;
+  }
+  const from = firstQuery(q, "from");
+  const to = firstQuery(q, "to");
+  const band = firstQuery(q, "band");
+  try {
+    const data = await getFinalSpiAnalytics(
+      scope,
+      {
+        colleges,
+        batches: multi("batch").filter((v) => v.includes("\t")),
+        semesters: multi("semester"),
+        sections: colleges.length || multi("batch").length ? multi("section") : [],
+        results: multi("result").filter((s): s is FinalResultKind => (FINAL_RESULT_KINDS as string[]).includes(s)),
+        band: (FINAL_BANDS as readonly string[]).includes(band) ? (band as FinalBand) : undefined,
+        statuses: multi("status").filter((s): s is FinalViewStatus => (FINAL_VIEW_STATUSES as string[]).includes(s)),
+        from: ISO_DAY.test(from) ? from : undefined,
+        to: ISO_DAY.test(to) ? to : undefined,
+        student: firstQuery(q, "student").trim().slice(0, 100) || undefined,
+      },
+      readPageRequest(q),
+    );
+    res.set("Cache-Control", "no-store");
+    res.json(data);
+  } catch (err) {
+    req.log.error({ err }, "Error fetching Final SPI analytics");
+    if (!res.headersSent) res.status(500).json({ error: "Failed to load Final SPI analytics" });
   }
 });
 

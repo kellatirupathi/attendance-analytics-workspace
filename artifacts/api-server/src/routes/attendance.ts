@@ -25,6 +25,7 @@ import { quizFinished } from "../lib/quizTracking.js";
 import { buildStudentReport } from "../lib/spiScorecard.js";
 import { getCachedPlacement, getCachedReport, getHistoryReport, getHistoryReportFor, getReportSemesters, saveReport } from "../lib/spiReportSync.js";
 import { getFinalSpi, getPublishedFinalSemesters } from "../lib/finalSpiStore.js";
+import { finalViewOpened, recordFinalView } from "../lib/finalSpiViews.js";
 import { collegeHasSkillAssessments, getSkillAssessmentMap } from "../lib/skillAssessmentMap.js";
 import { defaultReportSemester, readSemesterParam, reportSemesterMenu, reportSemesterTitle } from "../lib/reportSemesters.js";
 import { savedReportEnded } from "../lib/reportEnded.js";
@@ -422,9 +423,8 @@ router.get(
       // (?semester=Semester 3); an unknown title keeps the default report. Only SPI-tracked semesters are offered.
       // The menu is worked out from the default report, so it is the same whichever semester is open.
       const menu = reportSemesterMenu(await getReportSemesters(student), data, (data as { semesterStatus?: unknown }).semesterStatus === "ended");
-      // With no semester in the link: the newest semester with a published Final SPI, else the current report.
       const current = reportSemesterTitle(data);
-      const asked = readSemesterParam(req.query["semester"]) ?? defaultReportSemester(menu, current, await getPublishedFinalSemesters(student));
+      const asked = readSemesterParam(req.query["semester"]);
       if (asked && asked !== current && menu.some((s) => s.semester === asked)) {
         const pick = await getHistoryReportFor(student, asked);
         if (pick) data = { ...pick.report, semester: pick.semester, ...(savedReportEnded(pick.report as { semesterEnd?: unknown }) ? { semesterStatus: "ended" as const } : {}) };
@@ -437,11 +437,48 @@ router.get(
       // shows the Final SPI report card instead of the progress report.
       const shownSemester = reportSemesterTitle(data);
       const finalSpi = shownSemester ? await getFinalSpi(student, shownSemester) : null;
-      data = { ...data, semesters: menu, skillAssessmentsAtCollege, ...(finalSpi ? { finalSpi } : {}) };
+      const staff = Boolean(getSessionFromRequest(req));
+      // The student sees a Final SPI score card: counted as opened (Final SPI Analysis). Staff previews are not saved.
+      if (finalSpi && !staff) void recordFinalView(student, shownSemester, "opened");
+      // "Your SPI Is Out" popup: the newest semester with a published Final SPI that is not the one on screen, until
+      // the student has opened that score card once.
+      const out = defaultReportSemester(menu, "", await getPublishedFinalSemesters(student));
+      const finalSpiNotice = out && out !== shownSemester && !(await finalViewOpened(student, out)) ? { semester: out } : null;
+      data = { ...data, semesters: menu, skillAssessmentsAtCollege, ...(finalSpi ? { finalSpi } : {}), ...(finalSpiNotice ? { finalSpiNotice } : {}) };
       res.json(data);
     } catch (err) {
       req.log.error({ err }, "Error building student scorecard");
       res.status(500).json({ error: "Failed to build scorecard" });
+    }
+  },
+);
+
+// "Your SPI Is Out" popup on the student report: shown / Later (opened is saved by the scorecard route when the score
+// card is sent). Public like the report; only a published semester of that student is saved; staff previews are not.
+router.post(
+  "/students/:studentId/final-spi-view",
+  spiLimiter,
+  async (req, res): Promise<void> => {
+    const studentId = String(req.params["studentId"] ?? "");
+    const body = (req.body ?? {}) as { semester?: unknown; event?: unknown };
+    const semester = typeof body.semester === "string" ? body.semester.trim().slice(0, 60) : "";
+    const event = body.event === "shown" || body.event === "later" ? body.event : null;
+    if (!studentId || !validateStudentId.test(studentId) || !semester || !event) {
+      res.status(400).json({ error: "Invalid request" });
+      return;
+    }
+    if (getSessionFromRequest(req)) {
+      res.status(204).end();
+      return;
+    }
+    const student = studentKey(studentId);
+    try {
+      const published = await getPublishedFinalSemesters(student);
+      if (published.some((s) => s.trim() === semester)) await recordFinalView(student, semester, event);
+      res.status(204).end();
+    } catch (err) {
+      req.log.error({ err }, "Error saving Final SPI view");
+      res.status(204).end();
     }
   },
 );

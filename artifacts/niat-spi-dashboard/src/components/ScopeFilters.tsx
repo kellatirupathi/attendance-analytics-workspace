@@ -154,6 +154,7 @@ export function ScopeFilterBar({
   onClearAll,
   extra,
   updating = false,
+  allTermLabel,
 }: {
   campusOptions: string[];
   campuses: string[];
@@ -179,13 +180,17 @@ export function ScopeFilterBar({
   extra?: ReactNode;
   /** New numbers are loading for the filters just set: shown next to the buttons (no layout shift). */
   updating?: boolean;
+  /** Label of the empty Semester choice instead of "Current semester" (e.g. Final SPI: "All published"); hides the batch note. */
+  allTermLabel?: string;
 }) {
   const multiCampus = campuses.length !== 1;
   const shownBatches = campuses.length ? batchOptions.filter((b) => campuses.includes(b.campus)) : batchOptions;
   const pastChoices = pastSemesterChoices(pastSemesters, campuses);
   const quoted = (names: string[]) => names.map((n) => `“${n}”`).join(" or ");
   // A grey line under the batches: where the batches of the other semesters are.
-  const batchFooter = term
+  const batchFooter = allTermLabel
+    ? undefined
+    : term
     ? `These are the batches of ${termLabel(term)}. For today's batches, choose “Current semester” in Semester.`
     : pastChoices.length
       ? `Batches of a semester that has ended are not here. To see them, choose ${quoted(pastChoices.map((c) => termLabel(c.semester)))} in Semester.`
@@ -232,7 +237,7 @@ export function ScopeFilterBar({
             <Popover>
               <PopoverTrigger asChild>
                 <Button variant="outline" className={fieldTrigger}>
-                  <span className="min-w-0 truncate">{semesterNote ? semesterNote.label : termLabel(term)}</span>
+                  <span className="min-w-0 truncate">{semesterNote ? semesterNote.label : !term && allTermLabel ? allTermLabel : termLabel(term)}</span>
                   <ChevronDown className="h-4 w-4 shrink-0 text-slate-400" aria-hidden="true" />
                 </Button>
               </PopoverTrigger>
@@ -244,7 +249,7 @@ export function ScopeFilterBar({
                   </div>
                 ) : (
                   <>
-                    <MenuOption on={term === ""} label="Current semester" onSelect={() => onTerm("")} />
+                    <MenuOption on={term === ""} label={allTermLabel ?? "Current semester"} onSelect={() => onTerm("")} />
                     {pastChoices.map((c) => (
                       <MenuOption
                         key={c.semester}

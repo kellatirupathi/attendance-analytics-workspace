@@ -31,9 +31,8 @@ export function reportSemesterTitle(report: object): string {
 }
 
 /**
- * The semester a report link opens on when it names none: the newest semester in the menu with a published Final
- * SPI (so a student whose Final SPI is out sees that score card first, even after the next semester has started),
- * else the current report's semester. The other semesters stay in the menu.
+ * The newest semester in the menu with a published Final SPI, else `current` (pass "" to get "" when none): the
+ * "Your SPI Is Out" popup offers this semester. The report itself opens on the current semester.
  */
 export function defaultReportSemester(menu: ReportSemester[], current: string, published: string[]): string {
   const done = new Set(published.map((s) => s.trim()));

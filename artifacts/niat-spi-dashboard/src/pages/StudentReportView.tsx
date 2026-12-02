@@ -107,6 +107,8 @@ export interface StudentScorecard {
   skillAssessmentsAtCollege?: boolean;
   /** SPI from the Final Skill Assessment only, generated from Admin → Final SPI for this semester (api-server fsaOnlySpi.ts). */
   finalSpi?: FinalSpiData;
+  /** "Your SPI Is Out": a published Final SPI semester this student has not opened yet (not the one on screen). */
+  finalSpiNotice?: { semester: string };
 }
 
 type FinalLevel = SkillLevel | "Ab";
@@ -532,14 +534,14 @@ function NeedsAttentionCard({ data, onOpen }: { data: StudentScorecard; onOpen: 
 /* ------------------------------------------------------------------ */
 /*  Pop-ups                                                            */
 /* ------------------------------------------------------------------ */
-function Overlay({ onClose, className = "", children }: { onClose: () => void; className?: string; children: ReactNode }) {
+function Overlay({ onClose, className = "", labelledBy, children }: { onClose: () => void; className?: string; labelledBy?: string; children: ReactNode }) {
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => e.key === "Escape" && onClose();
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
   }, [onClose]);
   return (
-    <div className={`fixed inset-0 z-50 grid bg-[#0B1F4D]/35 ${className}`} onClick={(e) => e.target === e.currentTarget && onClose()} role="dialog" aria-modal="true">
+    <div className={`fixed inset-0 z-50 grid bg-[#0B1F4D]/35 ${className}`} onClick={(e) => e.target === e.currentTarget && onClose()} role="dialog" aria-modal="true" aria-labelledby={labelledBy}>
       {children}
     </div>
   );
@@ -1350,12 +1352,71 @@ function FinalSpiGuide({ full, onClose }: { full: boolean; onClose: () => void }
  * `onSemester`: switches the report to another saved semester (the Semester menu in the header); `updating` while
  * that semester's report loads (the current one stays on screen).
  */
+/** Popup events for Final SPI Analysis; never blocks the page (errors ignored). Staff views are not saved by the server. */
+function sendFinalSpiView(studentId: string, semester: string, event: "shown" | "later") {
+  void fetch(`/api/attendance/students/${encodeURIComponent(studentId)}/final-spi-view`, {
+    method: "POST",
+    credentials: "include",
+    keepalive: true,
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ semester, event }),
+  }).catch(() => {});
+}
+
+/**
+ * "Your SPI Is Out": on the current semester's report when a Final SPI is published for another semester the student
+ * has not opened yet. View opens that semester's score card; Later (or Escape / outside click) closes it.
+ */
+function FinalSpiNotice({ studentId, semester, onView, onLater }: { studentId: string; semester: string; onView: () => void; onLater: () => void }) {
+  const sent = useRef(false);
+  useEffect(() => {
+    if (sent.current) return;
+    sent.current = true;
+    sendFinalSpiView(studentId, semester, "shown");
+  }, [studentId, semester]);
+  const later = () => {
+    sendFinalSpiView(studentId, semester, "later");
+    onLater();
+  };
+  return (
+    <Overlay onClose={later} labelledBy="final-spi-notice-title" className="place-items-center p-4">
+      <div className="grid w-full max-w-[400px] justify-items-center gap-2.5 rounded-[20px] bg-white px-6 pb-5 pt-7 text-center shadow-[0_24px_60px_rgba(11,31,77,0.28)]">
+        <span className="grid h-14 w-14 place-items-center rounded-full bg-[#EAF1FF] text-[#2563EB]"><Icon d={ICONS.trophy} className="!h-7 !w-7" /></span>
+        <h2 id="final-spi-notice-title" className="mt-1 text-xl font-extrabold text-[#0B1F4D]">Your SPI Is Out</h2>
+        <p className="text-[14px] text-[#6B7280]">
+          Your SPI for <b className="font-bold text-[#0B1F4D]">{semester}</b> is ready.
+        </p>
+        <div className="mt-2 grid w-full gap-1.5">
+          <button
+            type="button"
+            autoFocus
+            onClick={onView}
+            className="min-h-11 w-full rounded-full bg-[#2563EB] px-5 text-[14px] font-bold text-white hover:bg-[#1D4FD8] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#2563EB]"
+          >
+            View SPI Score Card
+          </button>
+          <button
+            type="button"
+            onClick={later}
+            className="min-h-11 w-full rounded-full px-5 text-[14px] font-semibold text-[#6B7280] hover:bg-[#F3F7FE] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#2563EB]"
+          >
+            Later
+          </button>
+        </div>
+      </div>
+    </Overlay>
+  );
+}
+
 export default function StudentReportView({ data, studentId, onSemester, updating }: { data: StudentScorecard; studentId?: string; onSemester?: (semester: string) => void; updating?: boolean }) {
   const [attentionOpen, setAttentionOpen] = useState(false);
   const [guideOpen, setGuideOpen] = useState(false);
   const [queryOpen, setQueryOpen] = useState(false);
   const [debtOpen, setDebtOpen] = useState(false);
   const fs = data.finalSpi;
+  // Closed for the rest of this visit (the server shows it again next visit until the score card is opened).
+  const [noticeClosed, setNoticeClosed] = useState<string | null>(null);
+  const notice = data.finalSpiNotice && onSemester && noticeClosed !== data.finalSpiNotice.semester ? data.finalSpiNotice : null;
   const midSemester = !fs && !spiReady(data);
   const ended = data.semesterStatus === "ended";
   const canQuery = FEATURES.raiseQuery && Boolean(studentId) && data.courses.length > 0 && !ended;
@@ -1419,6 +1480,17 @@ export default function StudentReportView({ data, studentId, onSemester, updatin
 
       {attentionOpen && <NeedsAttentionDialog data={data} onClose={() => setAttentionOpen(false)} />}
       {debtOpen && fs && <SkillDebtDialog fs={fs} onClose={() => setDebtOpen(false)} />}
+      {notice && (
+        <FinalSpiNotice
+          studentId={data.studentId}
+          semester={notice.semester}
+          onLater={() => setNoticeClosed(notice.semester)}
+          onView={() => {
+            setNoticeClosed(notice.semester);
+            onSemester!(notice.semester);
+          }}
+        />
+      )}
       {guideOpen && (fs ? <FinalSpiGuide full={finalMethod(fs) === "full"} onClose={() => setGuideOpen(false)} /> : <SpiGuide data={data} onClose={() => setGuideOpen(false)} />)}
       {queryOpen && studentId && (
         <RaiseQueryForm

@@ -33,7 +33,7 @@ const SubjectAttendanceStudents = lazy(
 );
 const CampusWiseStats = lazy(() => import("@/pages/CampusWiseStats"));
 const Assessments = lazy(() => import("@/pages/Assessments"));
-const SpiQuizAnalytics = lazy(() => import("@/pages/SpiQuizAnalytics"));
+const SpiAnalytics = lazy(() => import("@/pages/SpiAnalytics"));
 const SubjectSessions = lazy(() => import("@/pages/SubjectSessions"));
 // Recovery is switched off for now (commented out, not deleted).
 // const Recovery = lazy(() => import("@/pages/Recovery"));
@@ -168,9 +168,15 @@ function Router() {
             <SpiRecordDashboard />
           </Protected>
         </Route>
+        {/* SPI Analytics (was SPI Quiz): the old link keeps working. */}
+        <Route path="/dashboard/spi-analytics">
+          <Protected>
+            <SpiAnalytics />
+          </Protected>
+        </Route>
         <Route path="/dashboard/spi-quiz">
           <Protected>
-            <SpiQuizAnalytics />
+            <SpiAnalytics />
           </Protected>
         </Route>
         <Route path="/dashboard/assessments/students">

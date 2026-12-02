@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { defaultReportSemester, test } from "node:test";
+import { test } from "node:test";
 import { defaultReportSemester, readSemesterParam, reportSemesterMenu, reportSemesterTitle, sortReportSemesters, type ReportSemester } from "./reportSemesters.js";
 
 const s3: ReportSemester = { semester: "Semester 3", start: "2026-06-11", end: "2026-11-07", ended: true };

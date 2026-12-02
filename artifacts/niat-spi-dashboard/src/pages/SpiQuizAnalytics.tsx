@@ -131,7 +131,7 @@ function useDebounced<T>(value: T, ms: number): T {
   return settled;
 }
 
-export default function SpiQuizAnalytics() {
+export default function SpiQuizAnalytics({ tabs }: { tabs?: ReactNode } = {}) {
   const { user } = useAuth();
   const allowed = ROLES.includes(user?.role ?? "");
   const scoreId = useId();
@@ -345,7 +345,7 @@ export default function SpiQuizAnalytics() {
   return (
     <div className="space-y-5 px-4 pb-10 md:px-8">
       <PageHeader
-        title="SPI Quiz Analytics"
+        title="SPI Analytics"
         subtitle="SPI quick quiz before the student report"
         right={
           <ExportMenu
@@ -367,6 +367,7 @@ export default function SpiQuizAnalytics() {
           />
         }
       />
+      {tabs}
 
       <ScopeFilterBar
         campusOptions={collegeChoices}
