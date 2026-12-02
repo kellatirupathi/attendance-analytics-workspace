@@ -1,55 +1,71 @@
-import { db, courseCreditsTable } from "@workspace/db";
+import { bqQuery } from "./bigquery.js";
 
 /**
  * Course credits = course weights for the SPI (NIAT-SPI Execution Plan §3.3).
  *
- * Read from the course_credits table (PostgreSQL) only; the old config/course-credits.json is
- * no longer used. Ids are matched without hyphens, lower-cased. The table is re-read at most
- * once a minute, so an edit in the database reaches the report within a minute. A course whose
- * id is not in the table has no weight ("Not set"). If the database cannot be read, the last
- * good copy is kept; with none, every weight is "Not set".
+ * Read from BigQuery niat_semester_course_wise_lp_course_credits (one row per semester course × Learning Portal
+ * course, so a semester course can repeat; its credits are the same on every row, and the highest is taken, never
+ * a sum). Replaces the PostgreSQL course_credits table (a 17 Oct 2026 snapshot). Ids are matched without hyphens,
+ * lower-cased. Rows with a blank id or no credits are skipped; 0 credits is kept (the course stays on the report
+ * but is left out of the SPI). A course whose id is not in the table has no weight ("Not set").
+ *
+ * Re-read at most every 10 minutes. If BigQuery cannot be read, the last good copy is kept; with no copy yet the
+ * error is thrown, so no report is built (and saved) with every weight missing.
  */
-const RELOAD_MS = 60 * 1000;
+const RELOAD_MS = 10 * 60 * 1000;
+
+export const COURSE_CREDITS_TABLE =
+  "`kossip-helpers.niat_post_onboarding_engagement_ai_analytics_workspace.niat_semester_course_wise_lp_course_credits`";
 
 export const courseIdKey = (id: string) => id.trim().toLowerCase().replace(/-/g, "");
 
 export interface CourseCredits {
   credits: Map<string, number>;
-  /** Changes whenever the table changes; part of cache keys. */
+  /** Changes whenever the credits change; part of cache keys. */
   version: string;
 }
 
-const EMPTY: CourseCredits = { credits: new Map(), version: "none" };
 let cached: { loadedAt: number; value: CourseCredits } | null = null;
 let loading: Promise<CourseCredits> | null = null;
 
-async function loadFromDb(): Promise<CourseCredits> {
-  const rows = await db
-    .select({ id: courseCreditsTable.semesterCourseId, credits: courseCreditsTable.credits, updatedAt: courseCreditsTable.updatedAt })
-    .from(courseCreditsTable);
+/** Credits per id from the table's rows: blank ids and missing / negative credits skipped, highest per id. Pure, for tests. */
+export function creditsFromRows(rows: { id: string | null; credits: string | number | null }[]): CourseCredits {
   const credits = new Map<string, number>();
-  let latest = 0;
-  let total = 0;
   for (const row of rows) {
-    if (!Number.isFinite(row.credits) || row.credits < 0) continue;
-    credits.set(courseIdKey(row.id), row.credits);
-    total += row.credits;
-    latest = Math.max(latest, row.updatedAt?.getTime() ?? 0);
+    const id = courseIdKey(String(row.id ?? ""));
+    const c = row.credits == null || row.credits === "" ? NaN : Number(row.credits);
+    if (!id || !Number.isFinite(c) || c < 0) continue;
+    credits.set(id, Math.max(credits.get(id) ?? c, c));
   }
-  return { credits, version: `credits-db:${rows.length}:${total}:${latest}` };
+  // Content fingerprint (the table has no updated_at): ids and credits in a fixed order.
+  let hash = 0;
+  for (const [id, c] of [...credits].sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0))) {
+    for (const ch of `${id}=${c};`) hash = (Math.imul(hash, 31) + ch.charCodeAt(0)) | 0;
+  }
+  const total = [...credits.values()].reduce((a, b) => a + b, 0);
+  return { credits, version: `credits-bq:${credits.size}:${total}:${(hash >>> 0).toString(36)}` };
+}
+
+async function loadFromBigQuery(): Promise<CourseCredits> {
+  const rows = await bqQuery<{ id: string | null; credits: string | null }>(
+    `SELECT CAST(semester_course_id AS STRING) AS id, CAST(credits AS STRING) AS credits FROM ${COURSE_CREDITS_TABLE}`,
+  );
+  return creditsFromRows(rows);
 }
 
 export async function getCourseCredits(): Promise<CourseCredits> {
   if (cached && Date.now() - cached.loadedAt < RELOAD_MS) return cached.value;
-  loading ??= loadFromDb()
+  loading ??= loadFromBigQuery()
     .then((value) => {
       cached = { loadedAt: Date.now(), value };
       return value;
     })
     .catch((err) => {
-      console.error("[courseCredits] could not read course_credits; keeping the last good copy", err);
-      // Try again on the next request rather than waiting a full minute.
-      return cached?.value ?? EMPTY;
+      if (cached) {
+        console.error("[courseCredits] could not read the BigQuery credits table; keeping the last good copy", err);
+        return cached.value;
+      }
+      throw err;
     })
     .finally(() => {
       loading = null;
