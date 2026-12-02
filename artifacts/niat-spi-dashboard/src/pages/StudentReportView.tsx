@@ -1384,7 +1384,7 @@ function FinalSpiNotice({ studentId, semester, onView, onLater }: { studentId: s
     onView();
   };
   return (
-    <Overlay onClose={later} labelledBy="final-spi-notice-title" className="place-items-center p-4">
+    <Overlay onClose={later} labelledBy="final-spi-notice-title" className="place-items-center p-4 backdrop-blur-[6px]">
       <div className="grid w-full max-w-[400px] justify-items-center gap-2.5 rounded-[20px] bg-white px-6 pb-5 pt-7 text-center shadow-[0_24px_60px_rgba(11,31,77,0.28)]">
         <span className="grid h-14 w-14 place-items-center rounded-full bg-[#EAF1FF] text-[#2563EB]"><Icon d={ICONS.trophy} className="!h-7 !w-7" /></span>
         <h2 id="final-spi-notice-title" className="mt-1 text-xl font-extrabold text-[#0B1F4D]">Your SPI Is Out</h2>
