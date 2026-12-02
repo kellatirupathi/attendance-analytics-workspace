@@ -78,6 +78,13 @@
 
   --animate-niat-loadbar: niat-loadbar 0.5s linear infinite;
   --animate-page-in: page-in 0.22s ease-out both;
+  /* The report's basis-note "i" icon: blinks during the first hour after the report is first opened. */
+  --animate-info-blink: info-blink 1.2s ease-in-out infinite;
+
+  @keyframes info-blink {
+    0%, 100% { opacity: 1; transform: scale(1); }
+    50% { opacity: 0.35; transform: scale(0.88); }
+  }
   @keyframes page-in {
     from { opacity: 0; transform: translateY(6px); }
     to { opacity: 1; transform: translateY(0); }

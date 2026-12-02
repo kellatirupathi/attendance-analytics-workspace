@@ -134,7 +134,35 @@ const FINAL_BASIS: Record<"fsa_only" | "full", string> = {
 const BASIS_MARK: Record<"fsa_only" | "full", string> = { fsa_only: "Final Skill Assessment only", full: "Final Skill Assessment 50%" };
 
 /** The basis note under the header: plain text, the key words in bold (no background). */
-function BasisNote({ method }: { method: "fsa_only" | "full" }) {
+/**
+ * True during the first hour after this browser first opened the report `key` (student + semester), then false;
+ * turns itself off when the hour ends while the page is open. The first-open time is kept in localStorage; when
+ * storage is blocked every visit counts as a first visit.
+ */
+function useFirstHour(key: string | null): boolean {
+  const [on, setOn] = useState(false);
+  useEffect(() => {
+    if (!key) return;
+    let first = Date.now();
+    try {
+      const k = `spiInfoFirstSeen:${key}`;
+      const saved = Number(localStorage.getItem(k));
+      if (saved > 0 && saved <= Date.now()) first = saved;
+      else localStorage.setItem(k, String(first));
+    } catch {
+      /* storage blocked: treat as first visit */
+    }
+    const left = first + 60 * 60 * 1000 - Date.now();
+    setOn(left > 0);
+    if (left <= 0) return;
+    const t = setTimeout(() => setOn(false), left);
+    return () => clearTimeout(t);
+  }, [key]);
+  return on;
+}
+
+function BasisNote({ method, blinkKey }: { method: "fsa_only" | "full"; blinkKey: string | null }) {
+  const blink = useFirstHour(blinkKey);
   const text = FINAL_BASIS[method];
   const mark = BASIS_MARK[method];
   const at = text.indexOf(mark);
@@ -143,7 +171,10 @@ function BasisNote({ method }: { method: "fsa_only" | "full" }) {
       role="note"
       className="flex items-center gap-2 justify-self-start text-[13.5px] font-semibold text-[#1E40AF]"
     >
-      <span className="shrink-0 text-[#2563EB]"><Icon d={ICONS.info} className="!h-[18px] !w-[18px]" /></span>
+      <span className="relative inline-grid shrink-0 place-items-center text-[#2563EB]" data-blink={blink ? "on" : "off"}>
+        {blink && <span aria-hidden className="absolute inset-0 animate-ping rounded-full bg-[#2563EB]/35 motion-reduce:hidden" />}
+        <span className={blink ? "animate-info-blink motion-reduce:animate-none" : ""}><Icon d={ICONS.info} className="!h-[18px] !w-[18px]" /></span>
+      </span>
       {at < 0 ? (
         <span>{text}</span>
       ) : (
@@ -1076,6 +1107,9 @@ function FinalSpiCard({ fs }: { fs: FinalSpiData }) {
   );
 }
 
+/** How long a student has to clear Skill Debt (popup and "How SPI Score Works"). */
+const SKILL_DEBT_TIME_LIMIT = "Clear all Skill Debts within the next cycle.";
+
 /** Score ranges of the levels (policy §3.2), for the level bar's legend. */
 /** Same ranges as the "How SPI Score works" table (LEVEL_ROWS), without the spaces around the dash. */
 const LEVEL_RANGE = Object.fromEntries(LEVEL_ROWS.map(([level, range]) => [level, range.replace(" – ", "–")])) as Record<FinalLevel, string>;
@@ -1090,21 +1124,24 @@ function SkillDebtCard({ fs, onOpen }: { fs: FinalSpiData; onOpen: () => void })
         Skill Debt
       </h2>
       <div className={`mt-3 ${HERO_GRID}`}>
-        <div className={`${HERO_PANEL} border-[#FECDD3] bg-[#FFF1F2]`} data-hero="debt">
-          <div className="grid justify-items-center">
+        <div
+          className="flex flex-col items-center gap-4 rounded-[14px] border border-[#FECDD3] bg-[#FFF1F2] px-6 py-5 text-center sm:flex-row sm:justify-between sm:gap-6 sm:text-left lg:min-h-[150px]"
+          data-hero="debt"
+        >
+          <div className="flex flex-col items-center gap-2 sm:flex-row sm:gap-4">
             <p className="text-[64px] font-extrabold leading-none tabular-nums text-[#BE123C]">{n}</p>
-            <p className="mt-1.5 text-[15px] font-semibold text-[#9F1239]">{n === 1 ? "Course in Skill Debt" : "Courses in Skill Debt"}</p>
+            <div className="grid gap-1">
+              <p className="text-[15px] font-bold text-[#9F1239]">{n === 1 ? "Course in Skill Debt" : "Courses in Skill Debt"}</p>
+              <p className="text-[13px] text-[#6B7280]">Clear to get your SPI</p>
+            </div>
           </div>
-          <div className="grid justify-items-center gap-2.5 sm:justify-items-start">
-            <button
-              type="button"
-              onClick={onOpen}
-              className="inline-flex min-h-10 items-center gap-1.5 whitespace-nowrap rounded-full bg-[#BE123C] px-4 text-[13px] font-semibold text-white hover:bg-[#9F1239] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#BE123C]"
-            >
-              View Details ›
-            </button>
-            <p className="text-[13px] text-[#6B7280]">Clear to get your SPI</p>
-          </div>
+          <button
+            type="button"
+            onClick={onOpen}
+            className="inline-flex min-h-10 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-full bg-[#BE123C] px-4 text-[13px] font-semibold text-white hover:bg-[#9F1239] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#BE123C]"
+          >
+            View Details ›
+          </button>
         </div>
         <LevelBar fs={fs} />
       </div>
@@ -1123,7 +1160,7 @@ function SkillDebtDialog({ fs, onClose }: { fs: FinalSpiData; onClose: () => voi
         <div className="flex items-center gap-3 border-b border-[#FECDD3] bg-gradient-to-b from-[#FFF7F8] to-[#FFF1F2] px-[22px] py-[18px]">
           <span className="text-[#BE123C]"><Icon d={ICONS.shield} className="!h-[26px] !w-[26px]" /></span>
           <div>
-            <h2 className="text-lg font-bold text-[#0B1F4D]">Skill Debt · {plural(courses.length, "course", "courses")}</h2>
+            <h2 className="text-lg font-bold text-[#0B1F4D]">Skill Debt · {plural(courses.length, "Course", "Courses")}</h2>
             <p className="mt-0.5 text-xs text-[#6B7280]">Clear these courses to get your SPI</p>
           </div>
           <CloseButton onClose={onClose} />
@@ -1153,6 +1190,7 @@ function SkillDebtDialog({ fs, onClose }: { fs: FinalSpiData; onClose: () => voi
           </div>
           <p className="mt-3.5 rounded-[10px] bg-[#FFF1F2] px-3 py-2.5 text-[12.5px] font-semibold text-[#9F1239]">
             Re-attempt the Final Skill Assessment of each course and score 50% or more to clear it.
+            <span className="mt-1 block"><strong className="font-bold">Time Limit:</strong> {SKILL_DEBT_TIME_LIMIT}</span>
           </p>
         </div>
       </div>
@@ -1295,6 +1333,7 @@ function FinalSpiGuide({ full, onClose }: { full: boolean; onClose: () => void }
               <li>F (Below 50%) or Ab (Absent) in a course is a Skill Debt.</li>
               <li>With a Skill Debt, your SPI is shown only after it is cleared.</li>
               <li>Re-attempt the Final Skill Assessment and score 50% or more to clear it.</li>
+              <li><strong className="font-semibold text-[#0B1F4D]">Time Limit:</strong> {SKILL_DEBT_TIME_LIMIT}</li>
             </ul>
           </section>
         </div>
@@ -1346,7 +1385,7 @@ export default function StudentReportView({ data, studentId, onSemester, updatin
 
         {fs ? (
           <>
-            <BasisNote method={finalMethod(fs)} />
+            <BasisNote method={finalMethod(fs)} blinkKey={`${data.studentId ?? ""}|${(data.semester ?? data.semesterTitle ?? "").trim()}`} />
             {/* Skill Debt: the debt card alone (no "On hold" SPI card). Otherwise the SPI card. */}
             {fs.skillDebt.length > 0 ? <SkillDebtCard fs={fs} onOpen={() => setDebtOpen(true)} /> : <FinalSpiCard fs={fs} />}
             <FinalCourseTable fs={fs} onOpenGuide={() => setGuideOpen(true)} />
