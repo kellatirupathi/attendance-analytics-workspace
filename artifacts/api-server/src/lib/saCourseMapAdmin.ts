@@ -12,10 +12,27 @@ import {
 
 /** The Skill Assessment course map for the admin page (saCourseMapAdminModel.ts), with the report courses to choose from. */
 
+let finalCountColumn: Promise<void> | null = null;
+/**
+ * final_count (Final Skill Assessments held per course; the report sync fills it) is added on first use, like the
+ * other added columns. Not in the Drizzle schema, so the report's map read (skillAssessmentMap.ts) never depends on it.
+ */
+export function ensureFinalCountColumn(): Promise<void> {
+  finalCountColumn ??= pool
+    .query("ALTER TABLE skill_assessment_course_map ADD COLUMN IF NOT EXISTS final_count integer")
+    .then(() => undefined)
+    .catch((err: unknown) => {
+      finalCountColumn = null;
+      throw err;
+    });
+  return finalCountColumn;
+}
+
 async function readMapTable(): Promise<MapTableRow[]> {
+  await ensureFinalCountColumn();
   const { rows } = await pool.query<MapTableRow>(
     `SELECT college, batch, semester, skill_assessment_course_name AS "saCourse", report_course_name AS "reportCourse", status,
-            main_sa_count AS "mainSaCount", students, last_sa_date::text AS "lastSaDate"
+            main_sa_count AS "mainSaCount", final_count AS "finalCount", students, last_sa_date::text AS "lastSaDate"
      FROM skill_assessment_course_map`,
   );
   return rows;

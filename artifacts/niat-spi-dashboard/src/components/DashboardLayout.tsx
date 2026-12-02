@@ -56,7 +56,7 @@ const mainNav: NavItem[] = [
 const adminNav: NavItem[] = [
   { label: "User Access", href: "/admin/users", icon: Shield },
   { label: "Campus Setup", href: "/admin/campuses", icon: Building },
-  { label: "SA Course Mapping", href: "/admin/sa-course-map", icon: Link2 },
+  { label: "Assessment Mapping", href: "/admin/sa-course-map", icon: Link2 },
 ];
 
 function NavItemLink({

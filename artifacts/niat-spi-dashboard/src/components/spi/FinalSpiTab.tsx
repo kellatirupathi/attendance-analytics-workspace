@@ -37,6 +37,7 @@ import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Textarea } from "@/components/ui/textarea";
 import { Label } from "@/components/ui/label";
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { cn } from "@/lib/utils";
 
@@ -243,7 +244,7 @@ function StatsView({ stats }: { stats: FinalSpiStats }) {
       <div className="grid grid-cols-[repeat(auto-fit,minmax(150px,1fr))] gap-3">
         <Card label="Students" value={n(stats.students)} />
         <Card label="Got SPI" value={n(stats.withSpi)} tone="text-emerald-700" />
-        <Card label="On hold (Skill Debt)" value={n(stats.onHold)} tone="text-orange-700" />
+        <Card label="Skill Debt" value={n(stats.onHold)} tone="text-orange-700" />
         <Card label="No FSA data" value={n(stats.noFsa)} />
         <Card label="Students with SPI ≥ 7" value={pct(stats.spiAtLeast7Pct)} sub={`${n(stats.spiAtLeast7)} of ${n(stats.cohort)} with FSA data`} />
         <Card label="Assessment pass rate" value={pct(stats.passRatePct)} sub={`${n(stats.fsaPassed)} of ${n(stats.fsaWritten)} FSAs written`} />
@@ -273,11 +274,26 @@ function StatsView({ stats }: { stats: FinalSpiStats }) {
   );
 }
 
-const STUDENT_STATUS: Record<FinalSpiStudentRow["status"], { label: string; tone: string }> = {
-  spi: { label: "Got SPI", tone: "bg-emerald-100 text-emerald-800" },
-  on_hold: { label: "On hold", tone: "bg-orange-100 text-orange-900" },
-  no_fsa: { label: "No FSA", tone: "bg-slate-100 text-slate-700" },
+const STUDENT_STATUS: Record<FinalSpiStudentRow["status"], { label: string; tone: string; dot: string }> = {
+  spi: { label: "Got SPI", tone: "border-emerald-200 bg-emerald-50 text-emerald-800", dot: "bg-emerald-500" },
+  on_hold: { label: "Skill Debt", tone: "border-orange-200 bg-orange-50 text-orange-900", dot: "bg-orange-500" },
+  no_fsa: { label: "No FSA", tone: "border-slate-200 bg-slate-50 text-slate-700", dot: "bg-slate-400" },
 };
+
+/** One Skill Debt course: its name and level (F = below 50%, Ab = absent). */
+function DebtChip({ name, level }: { name: string; level: "F" | "Ab" }) {
+  return (
+    <span className="inline-flex items-center gap-1.5 rounded-md border border-orange-200 bg-white py-0.5 pl-2 pr-1 text-xs text-slate-800">
+      {name}
+      <span
+        className={cn("rounded px-1.5 py-px text-[11px] font-bold", level === "Ab" ? "bg-slate-200 text-slate-800" : "bg-red-100 text-red-800")}
+        title={level === "Ab" ? "Absent" : "Below 50%"}
+      >
+        {level}
+      </span>
+    </span>
+  );
+}
 
 function StudentsTable({ rows }: { rows: FinalSpiStudentRow[] }) {
   const [status, setStatus] = useState<StudentFilter>("all");
@@ -287,59 +303,103 @@ function StudentsTable({ rows }: { rows: FinalSpiStudentRow[] }) {
   const shown = filterStudents(sorted, status, q);
   const pages = Math.max(1, Math.ceil(shown.length / PAGE));
   const current = Math.min(page, pages);
+  const first = (current - 1) * PAGE;
   useEffect(() => setPage(1), [status, q]);
   return (
     <section aria-label="Students" className="overflow-hidden rounded-xl border border-slate-200 bg-white shadow-sm">
       <div className="flex flex-wrap items-end justify-between gap-3 border-b border-slate-200 px-4 py-3">
-        <h3 className="text-sm font-semibold text-slate-900">Students</h3>
-        <div className="flex flex-wrap items-end gap-3">
-          <label className="flex flex-col gap-1 text-xs font-medium text-slate-600">
-            Student ID
-            <input type="search" value={q} onChange={(e) => setQ(e.target.value)} placeholder="Search ID" className={cn(field, "h-9 w-56")} />
-          </label>
-          <label className="flex flex-col gap-1 text-xs font-medium text-slate-600">
-            Status
-            <select value={status} onChange={(e) => setStatus(e.target.value as StudentFilter)} className={cn(field, "h-9")}>
-              <option value="all">All</option>
-              <option value="spi">Got SPI</option>
-              <option value="on_hold">On hold</option>
-              <option value="no_fsa">No FSA</option>
-            </select>
-          </label>
+        <h3 className="pb-2 text-sm font-semibold text-slate-900">Students</h3>
+        <div className="flex w-full flex-wrap items-end gap-3 sm:w-auto">
+          <div className="flex w-full flex-col gap-1 sm:w-56">
+            <Label htmlFor="final-students-q" className="text-xs font-medium text-slate-600">
+              Student ID
+            </Label>
+            <div className="relative">
+              <Search className="pointer-events-none absolute left-2.5 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" aria-hidden />
+              <input id="final-students-q" type="search" value={q} onChange={(e) => setQ(e.target.value)} placeholder="Search ID" className={cn(field, "h-9 w-full pl-8")} />
+            </div>
+          </div>
+          <div className="flex w-full flex-col gap-1 sm:w-40">
+            <Label htmlFor="final-students-status" className="text-xs font-medium text-slate-600">
+              Status
+            </Label>
+            <Select value={status} onValueChange={(v) => setStatus(v as StudentFilter)}>
+              <SelectTrigger id="final-students-status" className="h-9">
+                <SelectValue />
+              </SelectTrigger>
+              <SelectContent>
+                <SelectItem value="all">All</SelectItem>
+                <SelectItem value="spi">Got SPI</SelectItem>
+                <SelectItem value="on_hold">Skill Debt</SelectItem>
+                <SelectItem value="no_fsa">No FSA</SelectItem>
+              </SelectContent>
+            </Select>
+          </div>
         </div>
       </div>
       <div className="overflow-x-auto">
-        <table className="w-full min-w-[720px] border-collapse">
+        <table className="w-full min-w-[760px] table-fixed border-collapse">
+          <colgroup>
+            <col className="w-14" />
+            <col className="w-[22rem]" />
+            <col className="w-36" />
+            <col className="w-20" />
+            <col />
+          </colgroup>
           <thead className="bg-slate-50">
-            <tr>
+            <tr className="border-b border-slate-200">
+              <th className={cn(th, "text-right")}>#</th>
               <th className={th}>Student ID</th>
               <th className={th}>Status</th>
               <th className={cn(th, "text-right")}>SPI</th>
-              <th className={th}>Skill Debt courses</th>
+              <th className={th}>Skill Debt Courses</th>
             </tr>
           </thead>
           <tbody>
             {shown.length === 0 && (
               <tr>
-                <td colSpan={4} className="px-4 py-8 text-center text-sm text-slate-500">No student matches.</td>
+                <td colSpan={5} className="px-4 py-8 text-center text-sm text-slate-500">
+                  No student matches.
+                </td>
               </tr>
             )}
-            {shown.slice((current - 1) * PAGE, current * PAGE).map((r) => (
-              <tr key={r.studentId} className="border-t border-slate-100">
-                <td className={cn(td, "font-mono text-[13px]")}>{r.studentId}</td>
-                <td className="px-3 py-2">
-                  <span className={cn("inline-flex rounded-full px-2.5 py-0.5 text-xs font-semibold", STUDENT_STATUS[r.status].tone)}>{STUDENT_STATUS[r.status].label}</span>
-                </td>
-                <td className={cn(td, "text-right font-semibold tabular-nums text-slate-900")}>{r.status === "spi" && r.spi != null ? r.spi.toFixed(2) : "–"}</td>
-                <td className="whitespace-normal px-3 py-2.5 text-sm text-slate-700">{r.skillDebt.length ? r.skillDebt.map((d) => `${d.name} (${d.level})`).join("; ") : "–"}</td>
-              </tr>
-            ))}
+            {shown.slice(first, first + PAGE).map((r, i) => {
+              const st = STUDENT_STATUS[r.status];
+              return (
+                <tr key={r.studentId} className="border-t border-slate-100 even:bg-slate-50/50 hover:bg-violet-50/40">
+                  <td className={cn(td, "text-right tabular-nums text-slate-500")}>{first + i + 1}</td>
+                  <td className={cn(td, "truncate font-mono text-[13px] text-slate-800")} title={r.studentId}>
+                    {r.studentId}
+                  </td>
+                  <td className="px-3 py-2.5">
+                    <span className={cn("inline-flex items-center gap-1.5 whitespace-nowrap rounded-full border px-2.5 py-0.5 text-xs font-semibold", st.tone)}>
+                      <span className={cn("h-1.5 w-1.5 rounded-full", st.dot)} aria-hidden />
+                      {st.label}
+                    </span>
+                  </td>
+                  <td className={cn(td, "text-right font-semibold tabular-nums text-slate-900")}>
+                    {r.status === "spi" && r.spi != null ? r.spi.toFixed(2) : <span className="text-slate-400">–</span>}
+                  </td>
+                  <td className="px-3 py-2">
+                    {r.skillDebt.length ? (
+                      <div className="flex flex-wrap gap-1.5">
+                        {r.skillDebt.map((d) => (
+                          <DebtChip key={d.name} name={d.name} level={d.level} />
+                        ))}
+                      </div>
+                    ) : (
+                      <span className="text-sm text-slate-400">–</span>
+                    )}
+                  </td>
+                </tr>
+              );
+            })}
           </tbody>
         </table>
       </div>
       <div className="flex flex-wrap items-center justify-between gap-2 border-t border-slate-200 px-4 py-2.5 text-xs text-slate-600">
-        <span>
-          {n(shown.length)} {shown.length === 1 ? "student" : "students"} · On hold: the SPI is not shown to the student.
+        <span className="tabular-nums">
+          {shown.length ? `${n(first + 1)}–${n(Math.min(first + PAGE, shown.length))} of ${n(shown.length)}` : "0"} {shown.length === 1 ? "student" : "students"} · Skill Debt: the SPI is not shown to the student.
         </span>
         {pages > 1 && (
           <span className="flex items-center gap-2">
@@ -369,7 +429,7 @@ function ComparePanel({ scope, onClose }: { scope: FinalSpiScope; onClose: () =>
   const d = compare.data;
   const rows: [string, (s: FinalSpiStats) => string][] = [
     ["Got SPI", (s) => n(s.withSpi)],
-    ["On hold (Skill Debt)", (s) => n(s.onHold)],
+    ["Skill Debt", (s) => n(s.onHold)],
     ["No FSA data", (s) => n(s.noFsa)],
     ["Students with SPI ≥ 7", (s) => `${pct(s.spiAtLeast7Pct)} (${n(s.spiAtLeast7)})`],
   ];
@@ -539,7 +599,7 @@ function BatchDetail({ scope, onBack, canPublish }: { scope: FinalSpiScope; onBa
       )}
       {previewData && previewData.unmatchedFinalCourses.length > 0 && (
         <p className="rounded-lg bg-amber-50 px-3 py-2 text-sm text-amber-900">
-          FSA courses not mapped to a report course: {previewData.unmatchedFinalCourses.join(", ")}. Map them on SA Course Mapping before publishing.
+          FSA courses not mapped to a report course: {previewData.unmatchedFinalCourses.join(", ")}. Map them on Assessment Mapping before publishing.
         </p>
       )}
       {previewData && previewData.finalWithoutReport > 0 && (

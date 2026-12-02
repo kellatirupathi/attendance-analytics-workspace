@@ -24,7 +24,7 @@ import {
 import { omitExcludedInstitutes, isExcludedInstitute } from "../lib/excludedInstitutes.js";
 import { cacheDeletePrefix } from "../lib/cache.js";
 import { listSaCourseMap, saCourseMapToConfirm, setSaCourseMapping } from "../lib/saCourseMapAdmin.js";
-import { parseMappingInput } from "../lib/saCourseMapAdminModel.js";
+import { pageMappingRows, parseMapQuery, parseMappingInput } from "../lib/saCourseMapAdminModel.js";
 import { computeScope, listFinalSpiScopes, publishFinalSpi, runResults, setFinalSpiMethod } from "../lib/finalSpiStore.js";
 import { finalSpiCsv, finalSpiStats, isSpiMethod, type FinalSpiResult, type SpiMethod } from "../lib/fsaOnlySpi.js";
 import { getSkillAssessmentRows } from "../lib/queries.js";
@@ -85,7 +85,9 @@ router.post("/spi-report-sync", (req, res): void => {
 // Skill Assessment course map: which SA course counts toward which report course (new ones arrive as "To confirm").
 router.get("/sa-course-map", async (req, res): Promise<void> => {
   try {
-    res.json(await listSaCourseMap());
+    // Filters and paging on the server (saCourseMapAdminModel.ts pageMappingRows); the page only shows the result.
+    const { filter, page, pageSize } = parseMapQuery(req.query as Record<string, unknown>);
+    res.json(pageMappingRows((await listSaCourseMap()).rows, filter, page, pageSize));
   } catch (err) {
     req.log.error({ err }, "Error reading the SA course map");
     res.status(500).json({ error: "Failed to read the Skill Assessment course map" });

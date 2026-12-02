@@ -19,6 +19,8 @@ export interface MapTableRow {
   reportCourse: string | null;
   status: string | null;
   mainSaCount: number | null;
+  /** Final Skill Assessments held for this course (not MOCK); null until the report sync has counted them. */
+  finalCount?: number | null;
   students: number | null;
   lastSaDate: string | null;
 }
@@ -41,6 +43,8 @@ export interface MappingRow {
   reportCourse: string | null;
   status: string;
   mainSaCount: number;
+  /** Final Skill Assessments held; null = not counted yet (before the first report sync with this count). */
+  finalCount: number | null;
   students: number;
   lastSaDate: string | null;
   /** The batch's live reports are this semester: a change shows on student reports after the next sync. */
@@ -94,6 +98,7 @@ export function buildMappingRows(map: MapTableRow[], reports: ReportCourseRow[],
       reportCourse: m.reportCourse?.trim() || null,
       status,
       mainSaCount: Number(m.mainSaCount) || 0,
+      finalCount: m.finalCount == null ? null : Number(m.finalCount) || 0,
       students: Number(m.students) || 0,
       lastSaDate: m.lastSaDate,
       current: found?.current ?? false,
@@ -158,4 +163,108 @@ export function planMappingChange(row: MappingRow | undefined, input: string | n
   const course = pickReportCourse(row.options, input);
   if (!course) return { ok: false, code: 400, error: "That course is not on the student reports for this college, batch and semester" };
   return { ok: true, reportCourse: course, status: STATUS_MAPPED };
+}
+
+/* ---------------- Filters and paging (the admin page shows what the server returns) ---------------- */
+
+/** "sa": the course has Skill Assessments; "fsa": it has a Final Skill Assessment. One row can be both. */
+export type AssessmentKind = "all" | "sa" | "fsa";
+export type MapStatusFilter = "to-confirm" | "mapped" | "all";
+
+export interface MapFilter {
+  kind: AssessmentKind;
+  status: MapStatusFilter;
+  college: string | null;
+  batch: string | null;
+  semester: string | null;
+  currentOnly: boolean;
+  q: string;
+}
+
+export const MAP_PAGE_SIZES = [25, 50, 100, 200];
+
+const one = (v: unknown): string => (Array.isArray(v) ? one(v[0]) : typeof v === "string" ? v.trim() : "");
+
+/** The page's query string, checked. Unknown values fall back to the defaults (All, current semester only, page 1, 50 rows). */
+export function parseMapQuery(query: Record<string, unknown>): { filter: MapFilter; page: number; pageSize: number } {
+  const kind = one(query["kind"]);
+  const status = one(query["status"]);
+  const page = Math.max(1, Math.floor(Number(one(query["page"]))) || 1);
+  const size = Number(one(query["pageSize"]));
+  return {
+    filter: {
+      kind: kind === "sa" || kind === "fsa" ? kind : "all",
+      status: status === "to-confirm" || status === "mapped" ? status : "all",
+      college: one(query["college"]) || null,
+      batch: one(query["batch"]) || null,
+      semester: one(query["semester"]) || null,
+      currentOnly: one(query["current"]) !== "0",
+      q: one(query["q"]).toLowerCase(),
+    },
+    page,
+    pageSize: MAP_PAGE_SIZES.includes(size) ? size : 50,
+  };
+}
+
+export const hasSkillAssessment = (r: Pick<MappingRow, "mainSaCount">) => r.mainSaCount > 0;
+export const hasFinalAssessment = (r: Pick<MappingRow, "finalCount">) => (r.finalCount ?? 0) > 0;
+const isMappedRow = (r: MappingRow) => plain(r.status) === plain(STATUS_MAPPED);
+const isToConfirmRow = (r: MappingRow) => plain(r.status) === plain(STATUS_TO_CONFIRM);
+
+const kindOk = (r: MappingRow, k: AssessmentKind) => k === "all" || (k === "sa" ? hasSkillAssessment(r) : hasFinalAssessment(r));
+const statusOk = (r: MappingRow, s: MapStatusFilter) => s === "all" || (s === "mapped" ? isMappedRow(r) : isToConfirmRow(r));
+const textOk = (r: MappingRow, q: string) =>
+  !q || [r.college, r.batch, r.semester, r.saCourse, r.reportCourse ?? ""].some((v) => v.toLowerCase().includes(q));
+const eq = (a: string, b: string | null) => b == null || plain(a) === plain(b);
+
+export interface MapPage {
+  rows: MappingRow[];
+  total: number;
+  page: number;
+  pageSize: number;
+  totalPages: number;
+  /** Counts for the tabs: each ignores its own filter and keeps the others. */
+  counts: { status: Record<MapStatusFilter, number>; kind: Record<AssessmentKind, number> };
+  /** Dropdown choices: colleges in scope, batches of the chosen college, semesters of the chosen college and batch. */
+  options: { colleges: string[]; batches: string[]; semesters: string[] };
+  /** Rows waiting for an admin on a live report (all rows, no filter): the menu badge. */
+  toConfirm: number;
+}
+
+const sorted = (xs: Iterable<string>) => [...new Set(xs)].sort((a, b) => a.localeCompare(b, undefined, { numeric: true }));
+
+/** One page of rows for the filter, with the tab counts and dropdown choices. Row order is buildMappingRows' order. */
+export function pageMappingRows(all: MappingRow[], f: MapFilter, page: number, pageSize: number): MapPage {
+  const scoped = all.filter((r) => !f.currentOnly || r.current);
+  const place = scoped.filter((r) => eq(r.college, f.college) && eq(r.batch, f.batch) && eq(r.semester, f.semester) && textOk(r, f.q));
+  const counts = {
+    status: {
+      "to-confirm": place.filter((r) => kindOk(r, f.kind) && isToConfirmRow(r)).length,
+      mapped: place.filter((r) => kindOk(r, f.kind) && isMappedRow(r)).length,
+      all: place.filter((r) => kindOk(r, f.kind)).length,
+    },
+    kind: {
+      all: place.filter((r) => statusOk(r, f.status)).length,
+      sa: place.filter((r) => statusOk(r, f.status) && hasSkillAssessment(r)).length,
+      fsa: place.filter((r) => statusOk(r, f.status) && hasFinalAssessment(r)).length,
+    },
+  };
+  const matching = place.filter((r) => kindOk(r, f.kind) && statusOk(r, f.status));
+  const totalPages = Math.max(1, Math.ceil(matching.length / pageSize));
+  const p = Math.min(page, totalPages);
+  const inCollege = scoped.filter((r) => eq(r.college, f.college));
+  return {
+    rows: matching.slice((p - 1) * pageSize, p * pageSize),
+    total: matching.length,
+    page: p,
+    pageSize,
+    totalPages,
+    counts,
+    options: {
+      colleges: sorted(scoped.map((r) => r.college)),
+      batches: f.college ? sorted(inCollege.map((r) => r.batch)) : [],
+      semesters: sorted(inCollege.filter((r) => eq(r.batch, f.batch)).map((r) => r.semester)),
+    },
+    toConfirm: toConfirmCount(all),
+  };
 }
