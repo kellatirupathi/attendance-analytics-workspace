@@ -57,7 +57,9 @@ export function buildFinalCoverage(input: FinalCoverageInput): QuizCoverageModel
       if (!onReport) continue;
       linked.push({ course: onReport.name, round: `${f.semester}|${f.round}`, held: f.held, attempted: f.attempted, scorePct: f.scorePct });
       if (f.held) {
-        const round: SkillRound = { campus, batch, semester, section, subject: onReport.name.trim(), category: input.categoryOf(campus, onReport.name), round: f.round };
+        // Every course has its own Final (one tag, e.g. SEM_3_FINAL, for all courses): the course is part of the
+        // assessment, so "Held so far" counts college × course, not college × tag as on the Skill Assessment tab.
+        const round: SkillRound = { campus, batch, semester, section, subject: onReport.name.trim(), category: input.categoryOf(campus, onReport.name), round: `${f.round} · ${onReport.name.trim()}` };
         const key = [round.campus, round.batch, round.semester, round.section, round.subject, round.round].join("\t");
         if (!roundKeys.has(key)) {
           roundKeys.add(key);

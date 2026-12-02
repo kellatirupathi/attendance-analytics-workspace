@@ -78,6 +78,8 @@ test("cards and tables from the shared model: participation = written ÷ held, s
     b: [fsa({ scorePct: 60 }), fsa({ saCourse: "PROBABILITY_AND_STATISTICS", attempted: false, scorePct: null })],
   }));
   const k = quizKpis(m, {});
+  // Two courses held at one college: 2 assessments (college × course), not 1 (one tag).
+  assert.equal(k.available, 2);
   assert.equal(k.quizzesScheduled, 4);
   assert.equal(k.quizzesCompleted, 3);
   assert.equal(k.completionRate, 75);
