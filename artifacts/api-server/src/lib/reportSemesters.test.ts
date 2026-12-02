@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { defaultReportSemester, readSemesterParam, reportSemesterMenu, reportSemesterTitle, sortReportSemesters, type ReportSemester } from "./reportSemesters.js";
+import { defaultReportSemester, withPublishedSemesters, readSemesterParam, reportSemesterMenu, reportSemesterTitle, sortReportSemesters, type ReportSemester } from "./reportSemesters.js";
 
 const s3: ReportSemester = { semester: "Semester 3", start: "2026-06-11", end: "2026-11-07", ended: true };
 const s4: ReportSemester = { semester: "Semester 4", start: "2026-11-16", end: "2027-03-27", ended: false };
@@ -70,4 +70,22 @@ test("default semester: newest with a published Final SPI, else the current repo
   assert.equal(defaultReportSemester(menu, "Semester 4", ["Semester 9"]), "Semester 4");
   // Menu order does not matter (sorted newest first inside).
   assert.equal(defaultReportSemester([...menu].reverse(), "Semester 4", ["Semester 2", "Semester 3"]), "Semester 3");
+});
+
+test("published semesters always in the menu", () => {
+  const sem4 = { semester: "Semester 4", start: "2026-11-16", end: "2027-03-27", ended: false };
+  // Saved Semester 3 report whose end date is not past (so the menu leaves it out), but its Final SPI is published.
+  const sem3 = { semester: "Semester 3", start: "2026-07-01", end: "2026-12-20", ended: false };
+  const menu = [sem4];
+  const out = withPublishedSemesters(menu, [sem4, sem3], ["Semester 3"]);
+  assert.deepEqual(out.map((s) => [s.semester, s.ended]), [["Semester 4", false], ["Semester 3", true]]);
+  // Nothing published or already there: the same menu back.
+  assert.equal(withPublishedSemesters(menu, [sem4, sem3], []), menu);
+  assert.equal(withPublishedSemesters([sem4, { ...sem3, ended: true }], [sem4, sem3], ["Semester 3"]).length, 2);
+  // Published but no saved report of it: cannot be opened, not added.
+  assert.equal(withPublishedSemesters(menu, [sem4], ["Semester 3"]).length, 1);
+  // The popup semester then comes from the full menu.
+  assert.equal(defaultReportSemester(out, "", ["Semester 3"]), "Semester 3");
+  // Report opening on Semester 3 itself: the popup still offers it (shown to everyone until View).
+  assert.equal(defaultReportSemester([{ ...sem3, ended: true }], "", ["Semester 3"]), "Semester 3");
 });

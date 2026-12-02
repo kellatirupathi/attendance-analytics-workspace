@@ -54,3 +54,13 @@ export function reportSemesterMenu(savedAll: ReportSemester[], shown: object, sh
   const day = (v: unknown) => (typeof v === "string" && /^\d{4}-\d{2}-\d{2}/.test(v) ? v.slice(0, 10) : null);
   return sortReportSemesters([...saved, { semester: title, start: day(r.semesterStart), end: day(r.semesterEnd), ended: shownEnded }]);
 }
+
+/**
+ * The menu plus every saved semester with a published Final SPI that it left out (e.g. a report whose saved end date
+ * is not past yet): a published Final SPI can always be opened from the menu and the "Your SPI Is Out" popup.
+ */
+export function withPublishedSemesters(menu: ReportSemester[], saved: ReportSemester[], published: string[]): ReportSemester[] {
+  const done = new Set(published.map((s) => s.trim()));
+  const extra = saved.filter((s) => done.has(s.semester.trim()) && !menu.some((m) => m.semester.trim() === s.semester.trim()));
+  return extra.length ? sortReportSemesters([...menu, ...extra.map((s) => ({ ...s, ended: true }))]) : menu;
+}

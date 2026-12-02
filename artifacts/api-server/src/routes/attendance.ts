@@ -25,9 +25,9 @@ import { quizFinished } from "../lib/quizTracking.js";
 import { buildStudentReport } from "../lib/spiScorecard.js";
 import { getCachedPlacement, getCachedReport, getHistoryReport, getHistoryReportFor, getReportSemesters, saveReport } from "../lib/spiReportSync.js";
 import { getFinalSpi, getPublishedFinalSemesters } from "../lib/finalSpiStore.js";
-import { finalViewOpened, recordFinalView } from "../lib/finalSpiViews.js";
+import { finalNoticeDone, recordFinalView } from "../lib/finalSpiViews.js";
 import { collegeHasSkillAssessments, getSkillAssessmentMap } from "../lib/skillAssessmentMap.js";
-import { defaultReportSemester, readSemesterParam, reportSemesterMenu, reportSemesterTitle } from "../lib/reportSemesters.js";
+import { defaultReportSemester, readSemesterParam, reportSemesterMenu, reportSemesterTitle, withPublishedSemesters } from "../lib/reportSemesters.js";
 import { savedReportEnded } from "../lib/reportEnded.js";
 import {
   getStudentOverview,
@@ -422,7 +422,11 @@ router.get(
       // The Semester menu (students and staff): another saved semester when the link asks for one
       // (?semester=Semester 3); an unknown title keeps the default report. Only SPI-tracked semesters are offered.
       // The menu is worked out from the default report, so it is the same whichever semester is open.
-      const menu = reportSemesterMenu(await getReportSemesters(student), data, (data as { semesterStatus?: unknown }).semesterStatus === "ended");
+      // A published Final SPI semester is always in the menu (and can be asked for), even if the saved report of it is
+      // not marked ended.
+      const saved = await getReportSemesters(student);
+      const published = await getPublishedFinalSemesters(student);
+      const menu = withPublishedSemesters(reportSemesterMenu(saved, data, (data as { semesterStatus?: unknown }).semesterStatus === "ended"), saved, published);
       const current = reportSemesterTitle(data);
       const asked = readSemesterParam(req.query["semester"]);
       if (asked && asked !== current && menu.some((s) => s.semester === asked)) {
@@ -440,10 +444,10 @@ router.get(
       const staff = Boolean(getSessionFromRequest(req));
       // The student sees a Final SPI score card: counted as opened (Final SPI Analysis). Staff previews are not saved.
       if (finalSpi && !staff) void recordFinalView(student, shownSemester, "opened");
-      // "Your SPI Is Out" popup: the newest semester with a published Final SPI that is not the one on screen, until
-      // the student has opened that score card once.
-      const out = defaultReportSemester(menu, "", await getPublishedFinalSemesters(student));
-      const finalSpiNotice = out && out !== shownSemester && !(await finalViewOpened(student, out)) ? { semester: out } : null;
+      // "Your SPI Is Out" popup: to every student of a published Final SPI (any result, Skill Debt too), whichever
+      // semester the report opens on, until the student clicks View in it.
+      const out = defaultReportSemester(menu, "", published);
+      const finalSpiNotice = out && !(await finalNoticeDone(student, out)) ? { semester: out } : null;
       data = { ...data, semesters: menu, skillAssessmentsAtCollege, ...(finalSpi ? { finalSpi } : {}), ...(finalSpiNotice ? { finalSpiNotice } : {}) };
       res.json(data);
     } catch (err) {
@@ -453,8 +457,8 @@ router.get(
   },
 );
 
-// "Your SPI Is Out" popup on the student report: shown / Later (opened is saved by the scorecard route when the score
-// card is sent). Public like the report; only a published semester of that student is saved; staff previews are not.
+// "Your SPI Is Out" popup on the student report: shown / Later / View (View stops the popup; "opened" is also saved by
+// the scorecard route whenever the score card is sent). Public like the report; only a published semester of that student is saved; staff previews are not.
 router.post(
   "/students/:studentId/final-spi-view",
   spiLimiter,
@@ -462,7 +466,7 @@ router.post(
     const studentId = String(req.params["studentId"] ?? "");
     const body = (req.body ?? {}) as { semester?: unknown; event?: unknown };
     const semester = typeof body.semester === "string" ? body.semester.trim().slice(0, 60) : "";
-    const event = body.event === "shown" || body.event === "later" ? body.event : null;
+    const event = body.event === "shown" || body.event === "later" || body.event === "view" ? body.event : null;
     if (!studentId || !validateStudentId.test(studentId) || !semester || !event) {
       res.status(400).json({ error: "Invalid request" });
       return;
