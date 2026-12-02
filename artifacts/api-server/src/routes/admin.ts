@@ -1,3 +1,4 @@
+import { finalSpiAccess } from "../lib/finalSpiAccess.js";
 import { Router } from "express";
 import bcrypt from "bcryptjs";
 import { db } from "@workspace/db";
@@ -121,10 +122,21 @@ router.patch("/sa-course-map", async (req, res): Promise<void> => {
   }
 });
 
-// Final SPI (fsaOnlySpi.ts): Super Admin only. List batches with Final data, set the method, preview, compare, publish.
+// Final SPI (fsaOnlySpi.ts): list batches with Final data, preview, compare, versions and CSV (Super Admin and Admin,
+// lib/finalSpiAccess.ts); set the method and publish (Super Admin only).
 function superadminOnly(req: import("express").Request, res: import("express").Response): boolean {
   if (req.session?.role === "superadmin") return true;
   res.status(403).json({ error: "Super Admin only" });
+  return false;
+}
+
+const accessOf = (req: import("express").Request) => finalSpiAccess(req.session?.role, req.session?.campuses);
+
+/** Super Admin or Admin; with a college, also that the user may see it. Sends the 403 itself. */
+function finalViewer(req: import("express").Request, res: import("express").Response, college?: string): boolean {
+  const a = accessOf(req);
+  if (a.canView && (college === undefined || a.allows(college))) return true;
+  res.status(403).json({ error: a.canView ? "Not permitted for this college" : "Super Admin or Admin only" });
   return false;
 }
 
@@ -136,9 +148,10 @@ function readScope(body: unknown): { college: string; batch: string; semester: s
 }
 
 router.get("/final-spi", async (req, res): Promise<void> => {
-  if (!superadminOnly(req, res)) return;
+  if (!finalViewer(req, res)) return;
   try {
-    res.json({ rows: await listFinalSpiScopes() });
+    const a = accessOf(req);
+    res.json({ rows: (await listFinalSpiScopes()).filter((s) => a.allows(s.college)), canEdit: a.canEdit });
   } catch (err) {
     req.log.error({ err }, "Error listing Final SPI batches");
     res.status(500).json({ error: "Failed to list batches" });
@@ -164,12 +177,13 @@ async function previewMethod(scope: { college: string; batch: string; semester: 
 
 // Preview: nothing is saved, students see nothing.
 router.post("/final-spi/preview", async (req, res): Promise<void> => {
-  if (!superadminOnly(req, res)) return;
+  if (!finalViewer(req, res)) return;
   const scope = readScope(req.body);
   if (!scope) {
     res.status(400).json({ error: "college, batch and semester are required" });
     return;
   }
+  if (!finalViewer(req, res, scope.college)) return;
   try {
     const method = await previewMethod(scope, (req.body as { method?: unknown })?.method);
     const { results, ...summary } = await computeScope(scope, method);
@@ -182,12 +196,13 @@ router.post("/final-spi/preview", async (req, res): Promise<void> => {
 
 // Compare: both methods side by side for one batch, nothing saved. One BigQuery read for both.
 router.post("/final-spi/compare", async (req, res): Promise<void> => {
-  if (!superadminOnly(req, res)) return;
+  if (!finalViewer(req, res)) return;
   const scope = readScope(req.body);
   if (!scope) {
     res.status(400).json({ error: "college, batch and semester are required" });
     return;
   }
+  if (!finalViewer(req, res, scope.college)) return;
   try {
     const finals = await getSkillAssessmentRows("all", "final");
     const [fsaOnly, full] = await Promise.all([computeScope(scope, "fsa_only", finals), computeScope(scope, "full", finals)]);
@@ -243,7 +258,7 @@ router.post("/final-spi/publish", async (req, res): Promise<void> => {
 
 // One published version: its numbers and student rows (the batch detail).
 router.get("/final-spi/runs/:id", async (req, res): Promise<void> => {
-  if (!superadminOnly(req, res)) return;
+  if (!finalViewer(req, res)) return;
   const id = Number(req.params["id"]);
   try {
     const run = Number.isInteger(id) && id > 0 ? await runResults(id) : null;
@@ -251,6 +266,7 @@ router.get("/final-spi/runs/:id", async (req, res): Promise<void> => {
       res.status(404).json({ error: "Version not found" });
       return;
     }
+    if (!finalViewer(req, res, run.scope.college)) return;
     res.json({ runId: id, scope: run.scope, method: run.method, stats: finalSpiStats(run.results.map((r) => r.result)), rows: studentRows(run.results) });
   } catch (err) {
     req.log.error({ err }, "Error reading a Final SPI version");
@@ -259,7 +275,7 @@ router.get("/final-spi/runs/:id", async (req, res): Promise<void> => {
 });
 
 router.get("/final-spi/runs/:id/csv", async (req, res): Promise<void> => {
-  if (!superadminOnly(req, res)) return;
+  if (!finalViewer(req, res)) return;
   const id = Number(req.params["id"]);
   try {
     const run = Number.isInteger(id) && id > 0 ? await runResults(id) : null;
@@ -267,6 +283,7 @@ router.get("/final-spi/runs/:id/csv", async (req, res): Promise<void> => {
       res.status(404).json({ error: "Run not found" });
       return;
     }
+    if (!finalViewer(req, res, run.scope.college)) return;
     res.set("Content-Type", "text/csv; charset=utf-8");
     res.set("Content-Disposition", `attachment; filename="final-spi-run-${id}.csv"`);
     res.send(finalSpiCsv(run.scope, run.results));

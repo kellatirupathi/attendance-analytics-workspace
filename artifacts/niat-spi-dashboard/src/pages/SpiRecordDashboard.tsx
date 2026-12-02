@@ -252,16 +252,21 @@ export default function SpiRecordDashboard() {
   const { user } = useAuth();
   const link = useQueryParams();
   const [, navigate] = useLocation();
-  const canFinal = user?.role === "superadmin";
+  // Final SPI tab: Super Admin (set the method, publish) and Admin (view, Preview, Compare, CSV only).
+  const canFinal = user?.role === "superadmin" || user?.role === "admin";
+  const canPublish = user?.role === "superadmin";
   const tab: SpiTab = canFinal && link.get("tab") === "final" ? "final" : "interim";
   const tabs = canFinal ? <SpiTabs value={tab} onChange={(v) => navigate(v === "final" ? "/dashboard/spi-record?tab=final" : "/dashboard/spi-record")} /> : null;
   if (tab === "final")
     return (
       <div className="flex min-w-0 flex-col">
-        <PageHeader title="SPI Record Dashboard" subtitle="Final SPI of batches whose semester has ended: set the method, check, and publish to students." />
+        <PageHeader
+          title="SPI Record Dashboard"
+          subtitle={canPublish ? "Final SPI of batches whose semester has ended: set the method, check, and publish to students." : "Final SPI of batches whose semester has ended: view, preview and compare. Only a Super Admin can set the method and publish."}
+        />
         {tabs}
         <div id="spi-tab-panel" role="tabpanel" aria-labelledby="spi-tab-final">
-          <FinalSpiTab />
+          <FinalSpiTab canPublish={canPublish} />
         </div>
       </div>
     );

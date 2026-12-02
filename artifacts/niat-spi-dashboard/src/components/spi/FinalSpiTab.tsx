@@ -68,8 +68,23 @@ function downloadCsv(csv: string, name: string) {
   URL.revokeObjectURL(url);
 }
 
-/** The SPI method of one batch: a select for the Super Admin. Saved on change. */
-function MethodSelect({ scope, label }: { scope: FinalSpiScope; label: string }) {
+/** The SPI method of one batch, read only (Admin): its name, or "Not set". */
+function MethodText({ scope }: { scope: FinalSpiScope }) {
+  const m = scope.methodSet ? scope.method : null;
+  return (
+    <span className={cn("inline-flex h-9 items-center rounded-lg border px-3 text-sm", m ? "border-slate-200 bg-slate-50 text-slate-800" : "border-amber-300 bg-amber-50 text-amber-900")}>
+      {m ? METHOD_LABEL[m] : "Not set"}
+    </span>
+  );
+}
+
+/** The SPI method of one batch: a select for the Super Admin (saved on change), plain text for an Admin. */
+function MethodSelect({ scope, label, canPublish = true }: { scope: FinalSpiScope; label: string; canPublish?: boolean }) {
+  if (!canPublish) return <MethodText scope={scope} />;
+  return <MethodPicker scope={scope} label={label} />;
+}
+
+function MethodPicker({ scope, label }: { scope: FinalSpiScope; label: string }) {
   const setMethod = useSetFinalSpiMethod();
   const { toast } = useToast();
   const value = scope.methodSet ? (scope.method ?? "") : "";
@@ -107,7 +122,7 @@ function MethodSelect({ scope, label }: { scope: FinalSpiScope; label: string })
 /*  Batch list                                                         */
 /* ------------------------------------------------------------------ */
 
-function BatchList({ rows, onOpen }: { rows: FinalSpiScope[]; onOpen: (s: FinalSpiScope) => void }) {
+function BatchList({ rows, onOpen, canPublish }: { rows: FinalSpiScope[]; onOpen: (s: FinalSpiScope) => void; canPublish: boolean }) {
   const [q, setQ] = useState("");
   const [college, setCollege] = useState("");
   const [status, setStatus] = useState<StatusFilter>("all");
@@ -186,7 +201,7 @@ function BatchList({ rows, onOpen }: { rows: FinalSpiScope[]; onOpen: (s: FinalS
                     </td>
                     <td className={td}>{s.semester}</td>
                     <td className={td}>{fmtDay(s.semesterEnd)}</td>
-                    <td className="px-3 py-2"><MethodSelect scope={s} label={`SPI method for ${s.college} ${s.batch} ${s.semester}`} /></td>
+                    <td className="px-3 py-2"><MethodSelect scope={s} label={`SPI method for ${s.college} ${s.batch} ${s.semester}`} canPublish={canPublish} /></td>
                     <td className={cn(td, "text-right tabular-nums")}>{v ? v.students.toLocaleString("en-IN") : s.fsaStudents.toLocaleString("en-IN")}</td>
                     <td className={cn(td, "text-right tabular-nums")}>{v ? v.withSpi.toLocaleString("en-IN") : "–"}</td>
                     <td className="px-3 py-2"><StatusChip status={st} /></td>
@@ -405,7 +420,7 @@ function ComparePanel({ scope, onClose }: { scope: FinalSpiScope; onClose: () =>
   );
 }
 
-function BatchDetail({ scope, onBack }: { scope: FinalSpiScope; onBack: () => void }) {
+function BatchDetail({ scope, onBack, canPublish }: { scope: FinalSpiScope; onBack: () => void; canPublish: boolean }) {
   const { toast } = useToast();
   const status = batchStatus(scope);
   const latest = scope.runs[0] ?? null;
@@ -466,7 +481,7 @@ function BatchDetail({ scope, onBack }: { scope: FinalSpiScope; onBack: () => vo
           <span className="text-sm text-slate-700">{line}</span>
         </div>
         <div className="flex flex-wrap items-center gap-2">
-          <MethodSelect scope={scope} label="SPI method" />
+          <MethodSelect scope={scope} label="SPI method" canPublish={canPublish} />
           <Button variant="outline" size="sm" onClick={() => setCompareOpen((v) => !v)} aria-expanded={compareOpen}>
             <GitCompare className="mr-1.5 h-4 w-4" aria-hidden />
             Compare
@@ -488,18 +503,25 @@ function BatchDetail({ scope, onBack }: { scope: FinalSpiScope; onBack: () => vo
               CSV
             </Button>
           )}
-          <span title={blocked ?? undefined}>
-            <Button size="sm" variant={latest ? "outline" : "default"} disabled={blocked != null || publish.isPending} onClick={() => setConfirmOpen(true)}>
-              <Send className="mr-1.5 h-4 w-4" aria-hidden />
-              {latest ? "Re-publish" : "Publish"}
-            </Button>
-          </span>
+          {canPublish && (
+            <span title={blocked ?? undefined}>
+              <Button size="sm" variant={latest ? "outline" : "default"} disabled={blocked != null || publish.isPending} onClick={() => setConfirmOpen(true)}>
+                <Send className="mr-1.5 h-4 w-4" aria-hidden />
+                {latest ? "Re-publish" : "Publish"}
+              </Button>
+            </span>
+          )}
         </div>
       </section>
-      {blocked && status !== "published" && <p className="-mt-2 text-xs text-slate-600">{blocked}.</p>}
+      {canPublish && blocked && status !== "published" && <p className="-mt-2 text-xs text-slate-600">{blocked}.</p>}
+      {!canPublish && (
+        <p className="-mt-2 text-xs text-slate-600" role="note">
+          View only: you can preview, compare and download. Only a Super Admin can set the SPI method and publish.
+        </p>
+      )}
       {status === "republish_needed" && scope.method && latest && (
         <p className="rounded-lg bg-orange-50 px-3 py-2 text-sm text-orange-900" role="status">
-          Method is now {METHOD_LABEL[scope.method]}. Students still see version #{latest.id} ({METHOD_LABEL[latest.method]}) until you re-publish.
+          Method is now {METHOD_LABEL[scope.method]}. Students still see version #{latest.id} ({METHOD_LABEL[latest.method]}) until {canPublish ? "you re-publish" : "a Super Admin re-publishes"}.
         </p>
       )}
 
@@ -538,11 +560,11 @@ function BatchDetail({ scope, onBack }: { scope: FinalSpiScope; onBack: () => vo
         <p className="rounded-lg bg-red-50 px-3 py-2 text-sm text-red-700" role="alert">{version.error.message}</p>
       ) : (
         <div className="rounded-xl border border-dashed border-slate-300 bg-white px-4 py-10 text-center text-sm text-slate-600">
-          Not published yet. Use <b>Preview</b> to see the numbers before publishing.
+          Not published yet. Use <b>Preview</b> to see the numbers{canPublish ? " before publishing" : ""}.
         </div>
       )}
 
-      <Dialog open={confirmOpen} onOpenChange={(o) => !publish.isPending && setConfirmOpen(o)}>
+      <Dialog open={canPublish && confirmOpen} onOpenChange={(o) => !publish.isPending && setConfirmOpen(o)}>
         <DialogContent className="max-w-lg">
           <DialogHeader>
             <DialogTitle>{latest ? "Re-publish Final SPI?" : "Publish Final SPI?"}</DialogTitle>
@@ -575,8 +597,12 @@ function BatchDetail({ scope, onBack }: { scope: FinalSpiScope; onBack: () => vo
 /*  Tab                                                                */
 /* ------------------------------------------------------------------ */
 
-/** SPI Record Dashboard → Final SPI (Super Admin): every batch with FSA data, its method, and publishing. */
-export function FinalSpiTab() {
+/**
+ * SPI Record Dashboard → Final SPI: every batch with FSA data, its method, and publishing. Super Admin: everything.
+ * Admin (canPublish false): view, Preview, Compare and CSV for their colleges; no method change, no Publish (the
+ * server refuses those too).
+ */
+export function FinalSpiTab({ canPublish = false }: { canPublish?: boolean }) {
   const { data, isLoading, isError, error } = useFinalSpiScopes();
   const [openKey, setOpenKey] = useState<string | null>(null);
   const rows = data?.rows ?? [];
@@ -600,6 +626,7 @@ export function FinalSpiTab() {
       {open ? (
         <BatchDetail
           scope={open}
+          canPublish={canPublish}
           onBack={() => {
             setOpenKey(null);
             window.scrollTo({ top: 0 });
@@ -608,6 +635,7 @@ export function FinalSpiTab() {
       ) : (
         <BatchList
           rows={rows}
+          canPublish={canPublish}
           onOpen={(s) => {
             setOpenKey(scopeKey(s));
             window.scrollTo({ top: 0 });
