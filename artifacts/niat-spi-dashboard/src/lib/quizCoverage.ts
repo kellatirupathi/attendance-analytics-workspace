@@ -3,15 +3,20 @@
  * The numbers come from /api/dashboard/assessments/quiz/*; the browser only displays them.
  */
 
-export type QuizType = "CLASSROOM_QUIZ" | "MODULE_QUIZ" | "SKILL_ASSESSMENT";
+export type QuizType = "CLASSROOM_QUIZ" | "MODULE_QUIZ" | "SKILL_ASSESSMENT" | "FINAL_ASSESSMENT";
 
-/** Skill Assessment: the same tab, but the counts are rounds held and attempted (best attempt per round), from the student reports. */
-export const isSkill = (type: QuizType) => type === "SKILL_ASSESSMENT";
+/**
+ * Skill Assessment and Final Skill Assessment: the same tab, but the counts are rounds held and attempted (best attempt
+ * per round), as on the student report.
+ */
+export const isSkill = (type: QuizType) => type === "SKILL_ASSESSMENT" || type === "FINAL_ASSESSMENT";
+export const isFinal = (type: QuizType) => type === "FINAL_ASSESSMENT";
 
 export const QUIZ_LABEL: Record<QuizType, { name: string; short: string }> = {
   CLASSROOM_QUIZ: { name: "Classroom Quiz", short: "classroom quiz" },
   MODULE_QUIZ: { name: "Module Quiz", short: "module quiz" },
   SKILL_ASSESSMENT: { name: "Skill Assessment", short: "skill assessment" },
+  FINAL_ASSESSMENT: { name: "Final Skill Assessment", short: "final skill assessment" },
 };
 
 const API = "/api/dashboard/assessments/quiz";

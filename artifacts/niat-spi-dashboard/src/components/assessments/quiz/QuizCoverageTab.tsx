@@ -5,7 +5,7 @@ import { cn } from "@/lib/utils";
 import { PageHeader } from "@/components/PageHeader";
 import { CheckMenu } from "@/components/SpiRecordFilterBar";
 import { FilterField, fieldTrigger, MoreFiltersSheet, ScopeFilterBar, UpdatingBar, UpdatingStatus, type FilterChip } from "@/components/ScopeFilters";
-import { formatAsOf, isSkill, NO_FILTERS, QUIZ_LABEL, quizApi, type QuizFilters, type QuizType } from "@/lib/quizCoverage";
+import { formatAsOf, isFinal, isSkill, NO_FILTERS, QUIZ_LABEL, quizApi, type QuizFilters, type QuizType } from "@/lib/quizCoverage";
 import { fmtInt } from "@/lib/assessmentMetrics";
 import { QuizKpiCards } from "./quizParts";
 import { CampusTable, Pager, StudentTable, type Sort } from "./QuizTables";
@@ -225,10 +225,16 @@ export function QuizCoverageTab({ quizType, tabs, filters, onFiltersChange }: { 
         <div aria-busy={updating} className={cn("transition-opacity duration-200 motion-reduce:transition-none", updating && "opacity-50")}>
           <QuizKpiCards kpis={kpis.data} loading={kpis.isLoading} failed={kpis.isError} onRetry={() => void kpis.refetch()} quizType={quizType} />
         </div>
+        {/* Final Skill Assessment is written at the end of a semester: point to an ended semester when this one has none. */}
+        {isFinal(quizType) && !applied.term && kpis.data && kpis.data.available === 0 ? (
+          <div role="note" className="rounded-xl border border-brand-200 bg-brand-50 px-5 py-3 text-sm text-brand-900">
+            No Final Skill Assessment is held yet in the current semester for these filters. To see the last one, choose an ended semester (e.g. Sem 3) in Semester.
+          </div>
+        ) : null}
         {isSkill(quizType) && o?.missingColleges?.length ? (
           <div role="note" className="rounded-xl border border-amber-200 bg-amber-50 px-5 py-3 text-sm text-amber-900">
             <p>
-              <span className="font-semibold">{o.missingColleges.length} {o.missingColleges.length === 1 ? "college has" : "colleges have"} no Skill Assessment results on the student report</span>, so the numbers above do not include {o.missingColleges.length === 1 ? "it" : "them"}. Their assessment data is not linked to report courses yet.
+              <span className="font-semibold">{o.missingColleges.length} {o.missingColleges.length === 1 ? "college has" : "colleges have"} no {QUIZ_LABEL[quizType].name} results on the student report</span>, so the numbers above do not include {o.missingColleges.length === 1 ? "it" : "them"}. Their assessment data is not linked to report courses yet.
             </p>
             <details className="mt-1">
               <summary className="cursor-pointer text-xs font-medium underline">Show {o.missingColleges.length === 1 ? "college" : "colleges"}</summary>

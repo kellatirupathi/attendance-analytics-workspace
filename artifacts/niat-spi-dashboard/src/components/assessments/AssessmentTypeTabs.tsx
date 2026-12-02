@@ -2,12 +2,12 @@ import { useRef, type KeyboardEvent } from "react";
 import { cn } from "@/lib/utils";
 import type { AssessmentTypeId } from "@/lib/assessmentMetrics";
 
-/** Plain tab labels: no SPI weights. Final Skill Assessment is marked "Soon". */
+/** Plain tab labels: no SPI weights. A tab with `soon` shows a "Soon" tag. */
 const TABS: { id: AssessmentTypeId; label: string; soon?: boolean }[] = [
   { id: "cq", label: "Classroom Quiz" },
   { id: "mq", label: "Module Quiz" },
   { id: "skill", label: "Skill Assessment" },
-  { id: "final", label: "Final Skill Assessment", soon: true },
+  { id: "final", label: "Final Skill Assessment" },
 ];
 
 /** Assessment type tabs, styled like SubNav. */

@@ -3,7 +3,7 @@ import { Info } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
-import { bandOf, isSkill, QUIZ_LABEL, type BandMetric, type QuizKpis, type QuizType } from "@/lib/quizCoverage";
+import { bandOf, isFinal, isSkill, QUIZ_LABEL, type BandMetric, type QuizKpis, type QuizType } from "@/lib/quizCoverage";
 import { fmtInt } from "@/lib/assessmentMetrics";
 
 const BAND_CLASS = {
@@ -62,7 +62,9 @@ const pctText = (v: number | null) => (v == null ? "–" : `${v.toFixed(1)}%`);
 /** The four cards: Available, Scheduled so far, Overall score (with the average score of those who attempted), Student participation (attempted ÷ scheduled). */
 export function QuizKpiCards({ kpis, loading, quizType, onRetry, failed }: { kpis: QuizKpis | undefined; loading: boolean; quizType: QuizType; onRetry: () => void; failed: boolean }) {
   const skill = isSkill(quizType);
-  const Quizzes = `${QUIZ_LABEL[quizType].name.split(" ")[0]} quizzes`;
+  const final = isFinal(quizType);
+  const name = QUIZ_LABEL[quizType].name;
+  const Quizzes = `${name.split(" ")[0]} quizzes`;
   if (failed && !kpis) {
     return (
       <div role="alert" className="flex items-center justify-between gap-3 rounded-xl border border-red-200 bg-red-50 p-4 text-sm text-red-800">
@@ -78,42 +80,42 @@ export function QuizKpiCards({ kpis, loading, quizType, onRetry, failed }: { kpi
     <div className={`grid grid-cols-1 gap-2.5 sm:grid-cols-2 ${skill ? "xl:grid-cols-5" : "xl:grid-cols-4"}`}>
       <Card
         label={skill ? "Held so far" : "Available (prod sequence)"}
-        tip={skill ? "Skill Assessments held so far, counted once per college." : `${Quizzes} planned in the prod sequence for the current semester, counted once per college`}
+        tip={skill ? `${name}s held so far, counted once per college.` : `${Quizzes} planned in the prod sequence for the current semester, counted once per college`}
         value={fmtInt(k?.available ?? 0)}
         loading={loading || !k}
       />
       {skill && (
         <Card
           label="Colleges covered"
-          tip="Colleges where at least one Skill Assessment is held."
+          tip={`Colleges where at least one ${name} is held.`}
           value={k?.collegesTotal != null ? `${fmtInt(k.collegesCovered ?? 0)} of ${fmtInt(k.collegesTotal)}` : "–"}
           loading={loading || !k}
         />
       )}
       <Card
         label={skill ? "Student slots" : "Scheduled so far"}
-        tip={skill ? "Rounds held (SA-1, SA-2, …) for each student and course. A round held twice counts once." : `${Quizzes} whose session is scheduled on or before today, counted once per college`}
+        tip={final ? "One Final Skill Assessment per student and course, once it is held (written, or its window closed)." : skill ? "Rounds held (SA-1, SA-2, …) for each student and course. A round held twice counts once." : `${Quizzes} whose session is scheduled on or before today, counted once per college`}
         value={fmtInt(k?.scheduledSoFar ?? 0)}
         loading={loading || !k}
       />
       <Card
         label="Overall score"
-        tip={skill ? "Average of course scores, as on the report card. Course score = best attempt of each round ÷ rounds held (a round not attempted = 0)." : "Average of course scores, as on the report card. Course score = best score × quizzes attempted ÷ quizzes scheduled (not attempted = 0)."}
+        tip={final ? "Average of course Final Skill Assessment scores, as on the report card: best attempt, absent = 0." : skill ? "Average of course scores, as on the report card. Course score = best attempt of each round ÷ rounds held (a round not attempted = 0)." : "Average of course scores, as on the report card. Course score = best score × quizzes attempted ÷ quizzes scheduled (not attempted = 0)."}
         value={pctText(k?.avgScore ?? null)}
         loading={loading || !k}
       >
         <p className="text-xs text-slate-500">
-          {skill ? "Avg score of students who attempted" : "Avg best score of attempted quizzes"}: <span className="font-semibold tabular-nums text-slate-700">{pctText(k?.avgBestScore ?? null)}</span>
+          {final ? "Avg score of students who wrote it" : skill ? "Avg score of students who attempted" : "Avg best score of attempted quizzes"}: <span className="font-semibold tabular-nums text-slate-700">{pctText(k?.avgBestScore ?? null)}</span>
         </p>
       </Card>
       <Card
         label="Student participation"
-        tip={skill ? "Rounds attempted by all students / rounds held for all students" : "Quizzes attempted by all students / quizzes scheduled for all students. Attempted = started or completed on the Learning Portal."}
+        tip={final ? "Final Skill Assessments written by all students / held for all students (not written = absent)." : skill ? "Rounds attempted by all students / rounds held for all students" : "Quizzes attempted by all students / quizzes scheduled for all students. Attempted = started or completed on the Learning Portal."}
         value={pctText(k?.completionRate ?? null)}
         loading={loading || !k}
       >
         <p className="text-xs tabular-nums text-slate-500">
-          {fmtInt(k?.quizzesCompleted ?? 0)} of {fmtInt(k?.quizzesScheduled ?? 0)} {skill ? "rounds attempted" : "quizzes attempted"}
+          {fmtInt(k?.quizzesCompleted ?? 0)} of {fmtInt(k?.quizzesScheduled ?? 0)} {final ? "written" : skill ? "rounds attempted" : "quizzes attempted"}
         </p>
         <Bar pct={k?.completionRate ?? null} />
       </Card>

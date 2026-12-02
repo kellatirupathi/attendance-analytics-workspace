@@ -1,6 +1,7 @@
 import { bqQuery, BQ_HEAVY_QUERY_TIMEOUT_MS, BQ_LOCATION, PROD_SEQUENCE_TABLE } from "./bigquery.js";
 import { excludeInstituteSql, isExcludedInstitute } from "./excludedInstitutes.js";
-import { attendanceSource, latestSemesterSql, pastQuizSource, quizSource, REPORT_ROSTER_SQL, SKILL_ASSESSMENT_TABLE } from "./queries.js";
+import { attendanceSource, getSkillAssessmentRows, latestSemesterSql, pastQuizSource, quizSource, REPORT_ROSTER_SQL, SKILL_ASSESSMENT_TABLE } from "./queries.js";
+import { buildFinalCoverage } from "./finalCoverageModel.js";
 import { getSkillAssessmentMap, reportCourseIn } from "./skillAssessmentMap.js";
 import { pastPlacesSnapshot } from "./pastSemesters.js";
 import { pastSemesterSql } from "./pastSemesterSql.js";
@@ -14,11 +15,11 @@ import { plainCourseName } from "./reportRemovedCourses.js";
 import { skillAssessmentSql } from "./skillAssessmentType.js";
 
 /**
- * Shared copy of the Assessments tab data, one per tab (Classroom Quiz, Module Quiz, Skill Assessment),
+ * Shared copy of the Assessments tab data, one per tab (Classroom Quiz, Module Quiz, Skill Assessment, Final Skill Assessment),
  * refreshed in the background (snapshot.ts). The tab's cards, tables, student panel and downloads all read
  * this copy and filter it in memory, so changing a filter never waits for BigQuery.
  */
-export type CoverageType = QuizType | "SKILL_ASSESSMENT";
+export type CoverageType = QuizType | "SKILL_ASSESSMENT" | "FINAL_ASSESSMENT";
 
 const WORKSPACE = "kossip-helpers.niat_post_onboarding_engagement_ai_analytics_workspace";
 const RESOURCE_TYPES = `\`${WORKSPACE}.niat_session_wise_resource_details\``;
@@ -115,27 +116,40 @@ const shortSection = (batchSection: string | null): string => {
  * and the course score (best attempt per round, averaged) are exactly what the student's report shows. Colleges whose assessment data is not linked
  * to report courses have no rows (the tab says so).
  */
+/** Course category per college × course (prod sequence), keyed "college<TAB>plain course name". */
+async function loadCategories(): Promise<Map<string, string | null>> {
+  const categories = await bqQuery<{ campus: string; subject: string; category: string | null }>(
+    `SELECT TRIM(institute_name) AS campus, TRIM(course_title) AS subject, ANY_VALUE(UPPER(TRIM(CAST(category AS STRING)))) AS category
+     FROM ${PROD_SEQUENCE_TABLE} WHERE is_current_semester = 1 AND course_title IS NOT NULL GROUP BY campus, subject`,
+    {},
+    BQ_LOCATION,
+    BQ_HEAVY_QUERY_TIMEOUT_MS,
+  );
+  return new Map(categories.map((c) => [`${c.campus}\t${plainCourseName(c.subject)}`, c.category]));
+}
+
+type Place = { section: string; name: string | null; semester: string | null; batch: string | null; ended: boolean };
+
+/** Each student's section, name, semester and batch as the Classroom Quiz tab has them, so every tab agrees. */
+function placesFrom(classroom: QuizCoverageModel): Map<string, Place> {
+  const sectionOf = new Map<string, Place>();
+  for (const r of classroom.rows) {
+    const key = r.studentId.toLowerCase().replace(/-/g, "");
+    if (!sectionOf.has(key)) sectionOf.set(key, { section: r.section, name: r.studentName, semester: r.semester ?? null, batch: r.batch ?? null, ended: !!r.ended });
+  }
+  return sectionOf;
+}
+
 async function loadSkill(term?: string): Promise<QuizCoverageModel> {
-  const [reports, categories, classroom, heldRounds, saMap] = await Promise.all([
+  const [reports, categoryOf, classroom, heldRounds, saMap] = await Promise.all([
     loadSavedReports(term),
-    bqQuery<{ campus: string; subject: string; category: string | null }>(
-      `SELECT TRIM(institute_name) AS campus, TRIM(course_title) AS subject, ANY_VALUE(UPPER(TRIM(CAST(category AS STRING)))) AS category
-       FROM ${PROD_SEQUENCE_TABLE} WHERE is_current_semester = 1 AND course_title IS NOT NULL GROUP BY campus, subject`,
-      {},
-      BQ_LOCATION,
-      BQ_HEAVY_QUERY_TIMEOUT_MS,
-    ),
+    loadCategories(),
     coverageModel("CLASSROOM_QUIZ", term),
     loadHeldRounds(),
     getSkillAssessmentMap(),
   ]);
   if (!reports) throw new Error("The saved student reports could not be loaded for the Skill Assessment tab");
-  const categoryOf = new Map(categories.map((c) => [`${c.campus}\t${plainCourseName(c.subject)}`, c.category]));
-  const sectionOf = new Map<string, { section: string; name: string | null; semester: string | null; batch: string | null; ended: boolean }>();
-  for (const r of classroom.rows) {
-    const key = r.studentId.toLowerCase().replace(/-/g, "");
-    if (!sectionOf.has(key)) sectionOf.set(key, { section: r.section, name: r.studentName, semester: r.semester ?? null, batch: r.batch ?? null, ended: !!r.ended });
-  }
+  const sectionOf = placesFrom(classroom);
   const rows: QuizRow[] = [];
   for (const report of reports) {
     const campus = (report.campus ?? "").trim();
@@ -213,6 +227,34 @@ async function loadSkill(term?: string): Promise<QuizCoverageModel> {
 }
 
 /**
+ * Final Skill Assessment rows, one per student × course with a Final held (finalCoverageModel.ts): students and
+ * courses of the saved reports, Final scores from BigQuery with the report's rule.
+ */
+async function loadFinal(term?: string): Promise<QuizCoverageModel> {
+  const [reports, categoryOf, classroom, finals, saMap] = await Promise.all([
+    loadSavedReports(term),
+    loadCategories(),
+    coverageModel("CLASSROOM_QUIZ", term),
+    getSkillAssessmentRows("all", "final"),
+    getSkillAssessmentMap(),
+  ]);
+  if (!reports) throw new Error("The saved student reports could not be loaded for the Final Skill Assessment tab");
+  const places = placesFrom(classroom);
+  return buildFinalCoverage({
+    reports,
+    finals,
+    saMap: saMap.value,
+    categoryOf: (campus, course) => categoryOf.get(`${campus}\t${plainCourseName(course)}`) ?? null,
+    placeOf: (key) => places.get(key),
+    shortSection,
+    excluded: isExcludedInstitute,
+  });
+}
+
+const loaderFor = (type: CoverageType, term?: string): Promise<QuizCoverageModel> =>
+  type === "SKILL_ASSESSMENT" ? loadSkill(term) : type === "FINAL_ASSESSMENT" ? loadFinal(term) : loadQuiz(type, term);
+
+/**
  * Skill Assessment rounds each student had held (skillAssessmentType.ts: Mock and the Final Skill Assessment left out): one row per
  * student × college × batch × semester × course × round. Held = attempted and evaluated, or the window has closed,
  * as the report counts an assessment held.
@@ -243,7 +285,7 @@ const snapshots = new Map<CoverageType, Snapshot<QuizCoverageModel>>();
 export function quizCoverageSnapshot(type: CoverageType): Snapshot<QuizCoverageModel> {
   let s = snapshots.get(type);
   if (!s) {
-    s = createSnapshot<QuizCoverageModel>(`assessments-${type.toLowerCase()}`, () => (type === "SKILL_ASSESSMENT" ? loadSkill() : loadQuiz(type)));
+    s = createSnapshot<QuizCoverageModel>(`assessments-${type.toLowerCase()}`, () => loaderFor(type));
     snapshots.set(type, s);
   }
   return s;
@@ -262,7 +304,7 @@ export async function coverageModel(type: CoverageType, term?: string): Promise<
   if (cached) return cached;
   let pending = pastInFlight.get(key);
   if (!pending) {
-    pending = (type === "SKILL_ASSESSMENT" ? loadSkill(term) : loadQuiz(type, term)).then((model) => {
+    pending = loaderFor(type, term).then((model) => {
       cacheSet(key, model, 30 * 60 * 1000);
       return model;
     });
@@ -276,3 +318,4 @@ export async function coverageModel(type: CoverageType, term?: string): Promise<
 quizCoverageSnapshot("CLASSROOM_QUIZ");
 quizCoverageSnapshot("MODULE_QUIZ");
 quizCoverageSnapshot("SKILL_ASSESSMENT");
+quizCoverageSnapshot("FINAL_ASSESSMENT");

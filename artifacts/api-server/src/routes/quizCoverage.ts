@@ -22,7 +22,8 @@ import {
 } from "../lib/quizCoverageModel.js";
 
 /**
- * Assessments tabs: Classroom Quiz (quizType=CLASSROOM_QUIZ), Module Quiz (MODULE_QUIZ) and Skill Assessment (SKILL_ASSESSMENT).
+ * Assessments tabs: Classroom Quiz (quizType=CLASSROOM_QUIZ), Module Quiz (MODULE_QUIZ), Skill Assessment (SKILL_ASSESSMENT)
+ * and Final Skill Assessment (FINAL_ASSESSMENT).
  * All endpoints read the shared snapshot (lib/quizCoverage.ts) and filter it in memory.
  * Filters: college, section, category, subject (each blank = all), always limited to the
  * user's own campuses and subjects.
@@ -30,8 +31,8 @@ import {
 const router = Router();
 router.use(requireSession());
 
-const TYPES: CoverageType[] = [...QUIZ_TYPES, "SKILL_ASSESSMENT"];
-const LABEL: Record<CoverageType, string> = { CLASSROOM_QUIZ: "ClassroomQuiz", MODULE_QUIZ: "ModuleQuiz", SKILL_ASSESSMENT: "SkillAssessment" };
+const TYPES: CoverageType[] = [...QUIZ_TYPES, "SKILL_ASSESSMENT", "FINAL_ASSESSMENT"];
+const LABEL: Record<CoverageType, string> = { CLASSROOM_QUIZ: "ClassroomQuiz", MODULE_QUIZ: "ModuleQuiz", SKILL_ASSESSMENT: "SkillAssessment", FINAL_ASSESSMENT: "FinalSkillAssessment" };
 
 interface QuizRequest {
   type: CoverageType;
@@ -82,9 +83,9 @@ router.get("/options", async (req, res): Promise<void> => {
   try {
     const model = await coverageModel(r.type, r.filter.term);
     const options = quizFilterOptions(model, r.filter);
-    // Skill Assessment data does not cover every college: say which colleges (within the user scope) have none.
+    // Skill / Final Skill Assessment data does not cover every college: say which colleges (within the user scope) have none.
     let missingColleges: string[] = [];
-    if (r.type === "SKILL_ASSESSMENT") {
+    if (r.type === "SKILL_ASSESSMENT" || r.type === "FINAL_ASSESSMENT") {
       const quizColleges = quizFilterOptions(await coverageModel("CLASSROOM_QUIZ", r.filter.term), r.filter).colleges;
       const have = new Set(options.colleges);
       missingColleges = quizColleges.filter((c) => !have.has(c));
