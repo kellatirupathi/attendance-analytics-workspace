@@ -1050,7 +1050,7 @@ function SkillDebtCard({ fs, onOpen }: { fs: FinalSpiData; onOpen: () => void })
         <div className={`${HERO_PANEL} border-[#FECDD3] bg-[#FFF1F2]`} data-hero="debt">
           <div className="grid justify-items-center">
             <p className="text-[64px] font-extrabold leading-none tabular-nums text-[#BE123C]">{n}</p>
-            <p className="mt-1.5 text-[15px] font-semibold text-[#9F1239]">{n === 1 ? "course to re-attempt" : "courses to re-attempt"}</p>
+            <p className="mt-1.5 text-[15px] font-semibold text-[#9F1239]">{n === 1 ? "course in Skill Debt" : "courses in Skill Debt"}</p>
           </div>
           <div className="grid justify-items-center gap-2.5 sm:justify-items-start">
             <button
