@@ -27,7 +27,7 @@ import { getCachedPlacement, getCachedReport, getHistoryReport, getHistoryReport
 import { getFinalSpi, getPublishedFinalSemesters } from "../lib/finalSpiStore.js";
 import { finalNoticeDone, recordFinalView } from "../lib/finalSpiViews.js";
 import { collegeHasSkillAssessments, getSkillAssessmentMap } from "../lib/skillAssessmentMap.js";
-import { defaultReportSemester, readSemesterParam, reportSemesterMenu, reportSemesterTitle, withPublishedSemesters } from "../lib/reportSemesters.js";
+import { finalSpiNoticeSemester, readSemesterParam, reportSemesterMenu, reportSemesterTitle, withPublishedSemesters } from "../lib/reportSemesters.js";
 import { savedReportEnded } from "../lib/reportEnded.js";
 import {
   getStudentOverview,
@@ -445,8 +445,8 @@ router.get(
       // The student sees a Final SPI score card: counted as opened (Final SPI Analysis). Staff previews are not saved.
       if (finalSpi && !staff) void recordFinalView(student, shownSemester, "opened");
       // "Your SPI Is Out" popup: to every student of a published Final SPI (any result, Skill Debt too), whichever
-      // semester the report opens on, until the student clicks View in it.
-      const out = defaultReportSemester(menu, "", published);
+      // semester the report opens on, until the student clicks View in it. Never to staff opening a student's report.
+      const out = finalSpiNoticeSemester(staff, menu, published);
       const finalSpiNotice = out && !(await finalNoticeDone(student, out)) ? { semester: out } : null;
       data = { ...data, semesters: menu, skillAssessmentsAtCollege, ...(finalSpi ? { finalSpi } : {}), ...(finalSpiNotice ? { finalSpiNotice } : {}) };
       res.json(data);

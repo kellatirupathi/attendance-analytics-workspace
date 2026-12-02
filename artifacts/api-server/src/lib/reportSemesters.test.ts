@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { defaultReportSemester, withPublishedSemesters, readSemesterParam, reportSemesterMenu, reportSemesterTitle, sortReportSemesters, type ReportSemester } from "./reportSemesters.js";
+import { defaultReportSemester, finalSpiNoticeSemester, withPublishedSemesters, readSemesterParam, reportSemesterMenu, reportSemesterTitle, sortReportSemesters, type ReportSemester } from "./reportSemesters.js";
 
 const s3: ReportSemester = { semester: "Semester 3", start: "2026-06-11", end: "2026-11-07", ended: true };
 const s4: ReportSemester = { semester: "Semester 4", start: "2026-11-16", end: "2027-03-27", ended: false };
@@ -88,4 +88,14 @@ test("published semesters always in the menu", () => {
   assert.equal(defaultReportSemester(out, "", ["Semester 3"]), "Semester 3");
   // Report opening on Semester 3 itself: the popup still offers it (shown to everyone until View).
   assert.equal(defaultReportSemester([{ ...sem3, ended: true }], "", ["Semester 3"]), "Semester 3");
+});
+
+test("popup semester: student gets the published one, staff never", () => {
+  const menu = [
+    { semester: "Semester 4", start: "2026-11-16", end: "2027-03-27", ended: false },
+    { semester: "Semester 3", start: "2026-07-01", end: "2026-11-15", ended: true },
+  ];
+  assert.equal(finalSpiNoticeSemester(false, menu, ["Semester 3"]), "Semester 3");
+  assert.equal(finalSpiNoticeSemester(true, menu, ["Semester 3"]), "");
+  assert.equal(finalSpiNoticeSemester(false, menu, []), "");
 });

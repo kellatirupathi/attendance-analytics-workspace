@@ -64,3 +64,11 @@ export function withPublishedSemesters(menu: ReportSemester[], saved: ReportSeme
   const extra = saved.filter((s) => done.has(s.semester.trim()) && !menu.some((m) => m.semester.trim() === s.semester.trim()));
   return extra.length ? sortReportSemesters([...menu, ...extra.map((s) => ({ ...s, ended: true }))]) : menu;
 }
+
+/**
+ * The semester the "Your SPI Is Out" popup offers: the newest published one in the menu, or "" for none. Never for
+ * staff opening a student's report (the popup is only for the student).
+ */
+export function finalSpiNoticeSemester(staff: boolean, menu: ReportSemester[], published: string[]): string {
+  return staff ? "" : defaultReportSemester(menu, "", published);
+}
