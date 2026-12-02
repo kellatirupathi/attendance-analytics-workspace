@@ -1065,7 +1065,8 @@ function LevelBar({ fs }: { fs: FinalSpiData }) {
 
 /** Hero layout: panel and level bar share the card 50 / 50 from lg up (no empty side, bar never stretched); stacked below. */
 const HERO_GRID = "grid items-center gap-6 lg:grid-cols-[minmax(0,1fr)_minmax(0,1fr)] lg:gap-9";
-const HERO_PANEL = "grid items-center justify-items-center gap-4 rounded-[14px] border px-5 py-4 text-center sm:grid-cols-[210px_auto] sm:justify-center sm:justify-items-start sm:gap-6 sm:text-left lg:min-h-[150px]";
+/** The tinted panel of both cards: main value + caption on the left, status / action on the right, one centred line (stacked below sm). */
+const HERO_ROW = "flex flex-col items-center gap-4 rounded-[14px] border px-6 py-5 text-center sm:flex-row sm:justify-between sm:gap-6 sm:text-left lg:min-h-[150px]";
 const HERO_LABEL = "text-[11.5px] font-bold uppercase tracking-[0.06em]";
 
 function FinalSpiCard({ fs }: { fs: FinalSpiData }) {
@@ -1074,17 +1075,19 @@ function FinalSpiCard({ fs }: { fs: FinalSpiData }) {
       <Card>
         <CardTitle icon={ICONS.chart}>Your SPI Score</CardTitle>
         <div className={`mt-3 ${HERO_GRID}`}>
-          <div className={`${HERO_PANEL} border-[#BFD3FF] bg-[#EAF1FF]`} data-hero="spi">
-            <Gauge value={fs.spi} track="#D3E0F7">
-              <p className="text-[44px] font-extrabold leading-none tracking-tight tabular-nums text-[#1E40AF]">
-                {fs.spi!.toFixed(2)} <small className="text-[15px] font-medium tracking-normal text-[#6B7280]">/ 10</small>
-              </p>
-            </Gauge>
-            <div className="grid justify-items-center gap-2.5 sm:justify-items-start">
-              <p className={`${HERO_LABEL} text-[#1E40AF]`}>SPI</p>
-              {fs.skillDebt.length === 0 && <Tag tone="green" className="!px-3 !py-1 !text-[13px]">No Skill Debt</Tag>}
-              <p className="text-[13px] text-[#6B7280]">{fs.totalWeightedPoints} ÷ {fs.totalWeight} Credits</p>
+          <div className={`${HERO_ROW} border-[#BFD3FF] bg-[#EAF1FF]`} data-hero="spi">
+            <div className="flex flex-col items-center gap-2 sm:flex-row sm:gap-5">
+              <Gauge value={fs.spi} track="#D3E0F7">
+                <p className="text-[44px] font-extrabold leading-none tracking-tight tabular-nums text-[#1E40AF]">
+                  {fs.spi!.toFixed(2)} <small className="text-[15px] font-medium tracking-normal text-[#6B7280]">/ 10</small>
+                </p>
+              </Gauge>
+              <div className="grid gap-1">
+                <p className={`${HERO_LABEL} text-[#1E40AF]`}>SPI</p>
+                <p className="text-[13px] text-[#6B7280]">{fs.totalWeightedPoints} ÷ {fs.totalWeight} Credits</p>
+              </div>
             </div>
+            {fs.skillDebt.length === 0 && <Tag tone="green" className="shrink-0 !px-3 !py-1 !text-[13px]">No Skill Debt</Tag>}
           </div>
           <LevelBar fs={fs} />
         </div>
@@ -1124,10 +1127,7 @@ function SkillDebtCard({ fs, onOpen }: { fs: FinalSpiData; onOpen: () => void })
         Skill Debt
       </h2>
       <div className={`mt-3 ${HERO_GRID}`}>
-        <div
-          className="flex flex-col items-center gap-4 rounded-[14px] border border-[#FECDD3] bg-[#FFF1F2] px-6 py-5 text-center sm:flex-row sm:justify-between sm:gap-6 sm:text-left lg:min-h-[150px]"
-          data-hero="debt"
-        >
+        <div className={`${HERO_ROW} border-[#FECDD3] bg-[#FFF1F2]`} data-hero="debt">
           <div className="flex flex-col items-center gap-2 sm:flex-row sm:gap-4">
             <p className="text-[64px] font-extrabold leading-none tabular-nums text-[#BE123C]">{n}</p>
             <div className="grid gap-1">
