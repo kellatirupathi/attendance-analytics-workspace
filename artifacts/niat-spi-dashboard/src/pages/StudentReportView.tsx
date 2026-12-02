@@ -132,7 +132,7 @@ const FINAL_BASIS: Record<"fsa_only" | "full", string> = {
 /** The words of the basis note that get the marker highlight. */
 const BASIS_MARK: Record<"fsa_only" | "full", string> = { fsa_only: "Final Skill Assessment only", full: "Final Skill Assessment 50%" };
 
-/** The basis note under the header: plain text, key words get a marker that sweeps in when the report opens (no motion if the device asks for none). */
+/** The basis note under the header: plain text, the key words in bold (no background). */
 function BasisNote({ method }: { method: "fsa_only" | "full" }) {
   const text = FINAL_BASIS[method];
   const mark = BASIS_MARK[method];
@@ -148,7 +148,7 @@ function BasisNote({ method }: { method: "fsa_only" | "full" }) {
       ) : (
         <span>
           {text.slice(0, at)}
-          <mark className="animate-basis-mark rounded-sm bg-transparent bg-[linear-gradient(transparent_50%,rgba(37,99,235,0.26)_50%)] bg-[length:100%_100%] bg-no-repeat px-0.5 text-inherit motion-reduce:animate-none">{mark}</mark>
+          <mark className="bg-transparent font-extrabold text-[#1D4ED8]">{mark}</mark>
           {text.slice(at + mark.length)}
         </span>
       )}
@@ -1042,14 +1042,15 @@ function SkillDebtCard({ fs, onOpen }: { fs: FinalSpiData; onOpen: () => void })
   const n = fs.skillDebt.length;
   return (
     <Card className="!border-[#FECDD3]">
-      <CardTitle icon={ICONS.shield} color="#BE123C">
-        <span className="text-[#9F1239]">Skill Debt</span>
-      </CardTitle>
+      <h2 className="flex items-center gap-2.5 text-[18px] font-extrabold text-[#BE123C]">
+        <Icon d={ICONS.shield} className="!h-[22px] !w-[22px]" />
+        Skill Debt
+      </h2>
       <div className={`mt-3 ${HERO_GRID}`}>
         <div className={`${HERO_PANEL} border-[#FECDD3] bg-[#FFF1F2]`} data-hero="debt">
           <div className="grid justify-items-center">
             <p className="text-[64px] font-extrabold leading-none tabular-nums text-[#BE123C]">{n}</p>
-            <p className="mt-1.5 text-[15px] font-semibold text-[#9F1239]">{n === 1 ? "course to clear" : "courses to clear"}</p>
+            <p className="mt-1.5 text-[15px] font-semibold text-[#9F1239]">{n === 1 ? "course to re-attempt" : "courses to re-attempt"}</p>
           </div>
           <div className="grid justify-items-center gap-2.5 sm:justify-items-start">
             <button
