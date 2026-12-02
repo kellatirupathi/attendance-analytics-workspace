@@ -57,6 +57,9 @@ export interface FinalSpiStats {
 
 export interface FinalSpiStudentRow {
   studentId: string;
+  /** From the student's saved report for that semester; null when there is none. */
+  name?: string | null;
+  section?: string | null;
   status: "spi" | "on_hold" | "no_fsa";
   spi: number | null;
   skillDebt: { name: string; level: "F" | "Ab" }[];

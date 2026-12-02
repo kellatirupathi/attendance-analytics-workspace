@@ -252,6 +252,24 @@ export interface ScopeSummary {
 type SavedPart = { avgPct: number } | null | undefined;
 type SavedCourse = { name: string; weight?: number | null; classroom?: SavedPart; module?: SavedPart; skillAssessment?: SavedPart };
 
+export type StudentPerson = { name: string | null; section: string | null };
+
+/**
+ * Name and section of every student in one scope, from the newest saved copy of that semester's report
+ * (spi_report_history). For the batch detail table and the CSV. Reads only; a student with no saved report is absent.
+ */
+export async function studentPeople(scope: FsaOnlyScope): Promise<Map<string, StudentPerson>> {
+  const { rows } = await pool.query<{ student_id: string; name: string | null; section: string | null }>(
+    `SELECT h.student_id, NULLIF(TRIM(h.report->>'studentName'), '') AS name, NULLIF(TRIM(h.section), '') AS section
+     FROM spi_report_history h
+     WHERE TRIM(h.college) = $1 AND TRIM(h.batch) = $2 AND TRIM(h.semester) = $3 AND ${savedReportLatestCopySql("h")}
+     ORDER BY h.built_at`,
+    [scope.college.trim(), scope.batch.trim(), scope.semester.trim()],
+  );
+  // Oldest first, so the newest copy of a student wins.
+  return new Map(rows.map((r) => [r.student_id, { name: r.name, section: r.section }]));
+}
+
 /** Works out the Final SPI of every student in one scope with one method, from the saved report courses and BigQuery Finals. Reads only. */
 export async function computeScope(scope: FsaOnlyScope, method: SpiMethod = "fsa_only", finals?: Map<string, StudentSkillAssessment[]>): Promise<ScopeSummary> {
   const [{ rows }, map, finalRows] = await Promise.all([

@@ -207,12 +207,19 @@ export function finalSpiStats(results: FinalSpiResult[]): FinalSpiStats {
 const METHOD_LABEL: Record<SpiMethod, string> = { fsa_only: "FSA only", full: "Full (CQ+MQ+SA+FSA)" };
 
 /** One CSV row per student for the admin download and the Shell script. */
-export function finalSpiCsv(scope: FsaOnlyScope, results: { student: string; result: FinalSpiResult }[]): string {
+export function finalSpiCsv(
+  scope: FsaOnlyScope,
+  results: { student: string; result: FinalSpiResult }[],
+  /** Name and section per student (finalSpiStore.studentPeople): adds Name and Section after Student ID. */
+  people?: Map<string, { name: string | null; section: string | null }>,
+): string {
   const q = (v: unknown) => {
     const s = v == null ? "" : String(v);
     return /[",\n\r]/.test(s) || /^[=+\-@]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s;
   };
-  const lines = ["College,Batch,Semester,SPI method,Student ID,Status,SPI,Total points x credits,Total credits,Skill Debt courses,Courses"];
+  const lines = [
+    `College,Batch,Semester,SPI method,Student ID,${people ? "Name,Section," : ""}Status,SPI,Total points x credits,Total credits,Skill Debt courses,Courses`,
+  ];
   for (const r of results) {
     const method = r.result.method ?? methodOfRules(r.result.rulesVersion);
     const courses = r.result.courses
@@ -223,7 +230,8 @@ export function finalSpiCsv(scope: FsaOnlyScope, results: { student: string; res
       })
       .join(" | ");
     lines.push(
-      [scope.college, scope.batch, scope.semester, METHOD_LABEL[method], r.student, r.result.status, r.result.spi, r.result.totalWeightedPoints, r.result.totalWeight,
+      [scope.college, scope.batch, scope.semester, METHOD_LABEL[method], r.student,
+        ...(people ? [people.get(r.student)?.name ?? "", people.get(r.student)?.section ?? ""] : []), r.result.status, r.result.spi, r.result.totalWeightedPoints, r.result.totalWeight,
         r.result.skillDebt.map((d) => `${d.name} (${d.level})`).join("; "), courses].map(q).join(","),
     );
   }

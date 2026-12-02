@@ -27,6 +27,7 @@ import {
   publishBlockedReason,
   scopeKey,
   sortStudents,
+  studentSections,
   statusSummary,
   STATUS_LABEL,
   type BatchStatus,
@@ -283,7 +284,7 @@ const STUDENT_STATUS: Record<FinalSpiStudentRow["status"], { label: string; tone
 /** One Skill Debt course: its name and level (F = below 50%, Ab = absent). */
 function DebtChip({ name, level }: { name: string; level: "F" | "Ab" }) {
   return (
-    <span className="inline-flex items-center gap-1.5 rounded-md border border-orange-200 bg-white py-0.5 pl-2 pr-1 text-xs text-slate-800">
+    <span className="inline-flex items-center gap-1.5 whitespace-nowrap rounded-md border border-orange-200 bg-white py-0.5 pl-2 pr-1 text-xs text-slate-800">
       {name}
       <span
         className={cn("rounded px-1.5 py-px text-[11px] font-bold", level === "Ab" ? "bg-slate-200 text-slate-800" : "bg-red-100 text-red-800")}
@@ -298,27 +299,49 @@ function DebtChip({ name, level }: { name: string; level: "F" | "Ab" }) {
 function StudentsTable({ rows }: { rows: FinalSpiStudentRow[] }) {
   const [status, setStatus] = useState<StudentFilter>("all");
   const [q, setQ] = useState("");
+  const [section, setSection] = useState("all");
   const [page, setPage] = useState(1);
   const sorted = useMemo(() => sortStudents(rows), [rows]);
-  const shown = filterStudents(sorted, status, q);
+  const sections = useMemo(() => studentSections(rows), [rows]);
+  const shown = filterStudents(sorted, status, q, section);
   const pages = Math.max(1, Math.ceil(shown.length / PAGE));
   const current = Math.min(page, pages);
   const first = (current - 1) * PAGE;
-  useEffect(() => setPage(1), [status, q]);
+  useEffect(() => setPage(1), [status, q, section]);
   return (
     <section aria-label="Students" className="overflow-hidden rounded-xl border border-slate-200 bg-white shadow-sm">
       <div className="flex flex-wrap items-end justify-between gap-3 border-b border-slate-200 px-4 py-3">
         <h3 className="pb-2 text-sm font-semibold text-slate-900">Students</h3>
         <div className="flex w-full flex-wrap items-end gap-3 sm:w-auto">
-          <div className="flex w-full flex-col gap-1 sm:w-56">
+          <div className="flex w-full flex-col gap-1 sm:w-64">
             <Label htmlFor="final-students-q" className="text-xs font-medium text-slate-600">
-              Student ID
+              Student
             </Label>
             <div className="relative">
               <Search className="pointer-events-none absolute left-2.5 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" aria-hidden />
-              <input id="final-students-q" type="search" value={q} onChange={(e) => setQ(e.target.value)} placeholder="Search ID" className={cn(field, "h-9 w-full pl-8")} />
+              <input id="final-students-q" type="search" value={q} onChange={(e) => setQ(e.target.value)} placeholder="Search name or ID" className={cn(field, "h-9 w-full pl-8")} />
             </div>
           </div>
+          {sections.length > 1 && (
+            <div className="flex w-full flex-col gap-1 sm:w-44">
+              <Label htmlFor="final-students-section" className="text-xs font-medium text-slate-600">
+                Section
+              </Label>
+              <Select value={section} onValueChange={setSection}>
+                <SelectTrigger id="final-students-section" className="h-9">
+                  <SelectValue />
+                </SelectTrigger>
+                <SelectContent>
+                  <SelectItem value="all">All Sections</SelectItem>
+                  {sections.map((x) => (
+                    <SelectItem key={x} value={x}>
+                      {x}
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+            </div>
+          )}
           <div className="flex w-full flex-col gap-1 sm:w-40">
             <Label htmlFor="final-students-status" className="text-xs font-medium text-slate-600">
               Status
@@ -338,17 +361,21 @@ function StudentsTable({ rows }: { rows: FinalSpiStudentRow[] }) {
         </div>
       </div>
       <div className="overflow-x-auto">
-        <table className="w-full min-w-[760px] table-fixed border-collapse">
+        <table className="w-full min-w-[1080px] table-fixed border-collapse">
           <colgroup>
-            <col className="w-14" />
-            <col className="w-[22rem]" />
-            <col className="w-36" />
-            <col className="w-20" />
+            <col className="w-12" />
+            <col className="w-52" />
+            <col className="w-28" />
+            <col className="w-64" />
+            <col className="w-32" />
+            <col className="w-16" />
             <col />
           </colgroup>
           <thead className="bg-slate-50">
             <tr className="border-b border-slate-200">
               <th className={cn(th, "text-right")}>#</th>
+              <th className={th}>Name</th>
+              <th className={th}>Section</th>
               <th className={th}>Student ID</th>
               <th className={th}>Status</th>
               <th className={cn(th, "text-right")}>SPI</th>
@@ -358,7 +385,7 @@ function StudentsTable({ rows }: { rows: FinalSpiStudentRow[] }) {
           <tbody>
             {shown.length === 0 && (
               <tr>
-                <td colSpan={5} className="px-4 py-8 text-center text-sm text-slate-500">
+                <td colSpan={7} className="px-4 py-8 text-center text-sm text-slate-500">
                   No student matches.
                 </td>
               </tr>
@@ -368,7 +395,13 @@ function StudentsTable({ rows }: { rows: FinalSpiStudentRow[] }) {
               return (
                 <tr key={r.studentId} className="border-t border-slate-100 even:bg-slate-50/50 hover:bg-violet-50/40">
                   <td className={cn(td, "text-right tabular-nums text-slate-500")}>{first + i + 1}</td>
-                  <td className={cn(td, "truncate font-mono text-[13px] text-slate-800")} title={r.studentId}>
+                  <td className={cn(td, "truncate font-medium text-slate-900")} title={r.name ?? undefined}>
+                    {r.name ?? <span className="font-normal text-slate-400">–</span>}
+                  </td>
+                  <td className={cn(td, "truncate")} title={r.section ?? undefined}>
+                    {r.section ?? <span className="text-slate-400">–</span>}
+                  </td>
+                  <td className={cn(td, "truncate font-mono text-[12px] text-slate-600")} title={r.studentId}>
                     {r.studentId}
                   </td>
                   <td className="px-3 py-2.5">

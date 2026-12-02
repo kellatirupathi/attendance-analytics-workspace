@@ -25,7 +25,7 @@ import { omitExcludedInstitutes, isExcludedInstitute } from "../lib/excludedInst
 import { cacheDeletePrefix } from "../lib/cache.js";
 import { listSaCourseMap, saCourseMapToConfirm, setSaCourseMapping } from "../lib/saCourseMapAdmin.js";
 import { pageMappingRows, parseMapQuery, parseMappingInput } from "../lib/saCourseMapAdminModel.js";
-import { computeScope, listFinalSpiScopes, publishFinalSpi, runResults, setFinalSpiMethod } from "../lib/finalSpiStore.js";
+import { computeScope, listFinalSpiScopes, publishFinalSpi, runResults, setFinalSpiMethod, studentPeople, type StudentPerson } from "../lib/finalSpiStore.js";
 import { finalSpiCsv, finalSpiStats, isSpiMethod, type FinalSpiResult, type SpiMethod } from "../lib/fsaOnlySpi.js";
 import { getSkillAssessmentRows } from "../lib/queries.js";
 
@@ -161,9 +161,11 @@ router.get("/final-spi", async (req, res): Promise<void> => {
 });
 
 /** A student row of the batch detail: enough for the table, not the whole result. */
-function studentRows(results: { student: string; result: FinalSpiResult }[]) {
+function studentRows(results: { student: string; result: FinalSpiResult }[], people: Map<string, StudentPerson>) {
   return results.map(({ student, result }) => ({
     studentId: student,
+    name: people.get(student)?.name ?? null,
+    section: people.get(student)?.section ?? null,
     status: result.status,
     spi: result.spi,
     skillDebt: result.skillDebt,
@@ -188,8 +190,8 @@ router.post("/final-spi/preview", async (req, res): Promise<void> => {
   if (!finalViewer(req, res, scope.college)) return;
   try {
     const method = await previewMethod(scope, (req.body as { method?: unknown })?.method);
-    const { results, ...summary } = await computeScope(scope, method);
-    res.json({ ...summary, rows: studentRows(results), csv: finalSpiCsv(scope, results) });
+    const [{ results, ...summary }, people] = await Promise.all([computeScope(scope, method), studentPeople(scope)]);
+    res.json({ ...summary, rows: studentRows(results, people), csv: finalSpiCsv(scope, results, people) });
   } catch (err) {
     req.log.error({ err }, "Error previewing Final SPI");
     res.status(500).json({ error: "Failed to preview" });
@@ -269,7 +271,7 @@ router.get("/final-spi/runs/:id", async (req, res): Promise<void> => {
       return;
     }
     if (!finalViewer(req, res, run.scope.college)) return;
-    res.json({ runId: id, scope: run.scope, method: run.method, stats: finalSpiStats(run.results.map((r) => r.result)), rows: studentRows(run.results) });
+    res.json({ runId: id, scope: run.scope, method: run.method, stats: finalSpiStats(run.results.map((r) => r.result)), rows: studentRows(run.results, await studentPeople(run.scope)) });
   } catch (err) {
     req.log.error({ err }, "Error reading a Final SPI version");
     res.status(500).json({ error: "Failed to read the version" });
@@ -288,7 +290,7 @@ router.get("/final-spi/runs/:id/csv", async (req, res): Promise<void> => {
     if (!finalViewer(req, res, run.scope.college)) return;
     res.set("Content-Type", "text/csv; charset=utf-8");
     res.set("Content-Disposition", `attachment; filename="final-spi-run-${id}.csv"`);
-    res.send(finalSpiCsv(run.scope, run.results));
+    res.send(finalSpiCsv(run.scope, run.results, await studentPeople(run.scope)));
   } catch (err) {
     req.log.error({ err }, "Error exporting a Final SPI run");
     res.status(500).json({ error: "Failed to export" });

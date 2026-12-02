@@ -65,9 +65,21 @@ export function statusSummary(rows: FinalSpiScope[]): string {
 
 export type StudentFilter = "all" | FinalSpiStudentRow["status"];
 
-export function filterStudents(rows: FinalSpiStudentRow[], status: StudentFilter, q: string): FinalSpiStudentRow[] {
-  const needle = q.trim().toLowerCase().replace(/-/g, "");
-  return rows.filter((r) => (status === "all" || r.status === status) && (!needle || r.studentId.toLowerCase().includes(needle)));
+/** Status, section ("all" = every section) and a search over ID (dashes ignored) or name. */
+export function filterStudents(rows: FinalSpiStudentRow[], status: StudentFilter, q: string, section = "all"): FinalSpiStudentRow[] {
+  const text = q.trim().toLowerCase();
+  const id = text.replace(/-/g, "");
+  return rows.filter(
+    (r) =>
+      (status === "all" || r.status === status) &&
+      (section === "all" || (r.section ?? "") === section) &&
+      (!text || r.studentId.toLowerCase().includes(id) || (r.name ?? "").toLowerCase().includes(text)),
+  );
+}
+
+/** Sections in the rows, sorted ("Section 2" before "Section 10"). */
+export function studentSections(rows: FinalSpiStudentRow[]): string[] {
+  return [...new Set(rows.map((r) => r.section).filter((s): s is string => Boolean(s)))].sort((a, b) => a.localeCompare(b, undefined, { numeric: true }));
 }
 
 /** Students on hold or with no FSA come after students with an SPI; SPI high to low, then id. */
