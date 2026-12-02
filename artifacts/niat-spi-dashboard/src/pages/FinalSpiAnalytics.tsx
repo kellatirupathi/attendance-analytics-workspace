@@ -6,7 +6,7 @@
 /* ------------------------------------------------------------------ */
 import { useEffect, useId, useMemo, useState, type ReactNode } from "react";
 import { keepPreviousData, useQuery } from "@tanstack/react-query";
-import { Search, SearchX, X } from "lucide-react";
+import { ExternalLink, Search, SearchX, X } from "lucide-react";
 import { CheckMenu } from "@/components/SpiRecordFilterBar";
 import { ExportMenu, FilterField, fieldTrigger, MoreFiltersSheet, ScopeFilterBar, type FilterChip, type PastSemester, type ScopeBatch, type Term } from "@/components/ScopeFilters";
 import { Button } from "@/components/ui/button";
@@ -119,6 +119,9 @@ function useDebounced<T>(value: T, ms: number): T {
   }, [value, ms]);
   return settled;
 }
+
+/** The student's report on that published semester. */
+const reportPath = (r: Pick<StudentRow, "studentId" | "semester">) => `/spi/${encodeURIComponent(r.studentId)}?semester=${encodeURIComponent(r.semester)}`;
 
 const resultText = (r: StudentRow) => (r.result === "spi" ? `SPI ${fmtSpi(r.spi)}` : r.result === "skill_debt" ? `Skill Debt · ${r.debt}` : "No FSA");
 
@@ -275,8 +278,8 @@ export default function FinalSpiAnalytics({ tabs }: { tabs?: ReactNode }) {
     const all = await getJson<Analytics>(`/api/dashboard/final-spi?${params.toString()}&export=1`);
     exportCsv(
       `final-spi-students-${new Date().toISOString().slice(0, 10)}.csv`,
-      ["Student ID", "Name", "College", "Batch", "Semester", "Section", "Result", "SPI", "Skill Debt Courses", "Status", "First Seen", "Opened Score Card"],
-      all.students.rows.map((r) => [r.studentId, r.name ?? "", r.college, r.batch, r.semester, r.section ?? "", RESULT[r.result].label, r.spi ?? "", r.debt || "", FINAL_STATUS[r.status].label, r.firstSeenAt ?? "", r.openedAt ?? ""]),
+      ["Student ID", "Name", "College", "Batch", "Semester", "Section", "Result", "SPI", "Skill Debt Courses", "Status", "First Seen", "Opened Score Card", "Report Link"],
+      all.students.rows.map((r) => [r.studentId, r.name ?? "", r.college, r.batch, r.semester, r.section ?? "", RESULT[r.result].label, r.spi ?? "", r.debt || "", FINAL_STATUS[r.status].label, r.firstSeenAt ?? "", r.openedAt ?? "", `${window.location.origin}${reportPath(r)}`]),
     );
   };
 
@@ -557,7 +560,7 @@ export default function FinalSpiAnalytics({ tabs }: { tabs?: ReactNode }) {
 
           <Section title="Students" subtitle={data ? `${fmtInt(data.students.total)} students` : undefined} updating={updating} className="rounded-xl border">
             <div className="overflow-x-auto">
-              <table className="w-full min-w-[52rem] text-left">
+              <table className="w-full min-w-[58rem] text-left">
                 <Head
                   columns={[
                     { key: "student", label: "Student" },
@@ -568,10 +571,11 @@ export default function FinalSpiAnalytics({ tabs }: { tabs?: ReactNode }) {
                     { key: "status", label: "Status" },
                     { key: "seen", label: "First Seen" },
                     { key: "opened", label: "Opened" },
+                    { key: "report", label: "Report", sortable: false },
                   ]}
                 />
                 {!noMatch && (
-                  <Body loading={!data} empty="" colSpan={8} rowsCount={data?.students.rows.length ?? 0}>
+                  <Body loading={!data} empty="" colSpan={9} rowsCount={data?.students.rows.length ?? 0}>
                     {data?.students.rows.map((r) => (
                       <tr key={`${r.studentId}|${r.semester}`} className="hover:bg-slate-50">
                         <td className={cell}>
@@ -592,6 +596,18 @@ export default function FinalSpiAnalytics({ tabs }: { tabs?: ReactNode }) {
                         </td>
                         <td className={cell}>{fmtDate(r.firstSeenAt)}</td>
                         <td className={cell}>{fmtDate(r.openedAt)}</td>
+                        <td className={cell}>
+                          {/* Opens in a new tab with this staff login, so it is not counted and shows no popup. */}
+                          <a
+                            href={reportPath(r)}
+                            target="_blank"
+                            rel="noreferrer"
+                            aria-label={`View report of ${r.name ?? r.studentId}, ${r.semester} (opens in a new tab)`}
+                            className={cn("inline-flex items-center gap-1 whitespace-nowrap text-xs font-semibold text-brand-800 hover:underline", FOCUS_RING)}
+                          >
+                            View Report <ExternalLink className="h-3 w-3" aria-hidden="true" />
+                          </a>
+                        </td>
                       </tr>
                     ))}
                   </Body>
@@ -599,7 +615,7 @@ export default function FinalSpiAnalytics({ tabs }: { tabs?: ReactNode }) {
                 <tbody>
                   {noMatch && (
                     <tr>
-                      <td colSpan={8} className="px-4 py-12">
+                      <td colSpan={9} className="px-4 py-12">
                         <div className="flex flex-col items-center gap-2 text-center">
                           <SearchX className="h-6 w-6 text-slate-400" aria-hidden="true" />
                           <p className="text-sm font-medium text-slate-800">{emptyMessage}</p>
