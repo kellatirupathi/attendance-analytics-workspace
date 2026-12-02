@@ -10,6 +10,7 @@ import { directoryOptions, directoryRows, sortRows, summarize, type DirectoryFil
 const finalSpiText = (f: FinalSpiBrief | null | undefined) => (!f ? "" : f.status === "spi" ? (f.spi ?? "") : f.status === "on_hold" ? "On hold" : "No FSA");
 const finalBasis = (f: FinalSpiBrief | null | undefined) => (!f ? "" : f.method === "full" ? "Full" : "FSA only");
 import { overviewOf } from "../lib/overviewReportModel.js";
+import { overviewFinal } from "../lib/overviewFinal.js";
 import { overviewTrendSnapshot } from "../lib/overviewTrend.js";
 import { trendOf } from "../lib/overviewTrendModel.js";
 import { cacheGet, cacheSet } from "../lib/cache.js";
@@ -93,6 +94,26 @@ router.get("/overview", async (req, res): Promise<void> => {
     if (!body) {
       body = overviewOf(students, filter);
       cacheSet(key, body, 10 * 60 * 1000);
+    }
+    res.json(body);
+  } catch (err) {
+    fail(req, res, err);
+  }
+});
+
+/**
+ * Overview: the Final Skill Assessment and Final SPI figures (lib/overviewFinal.ts), from the Assessments FSA data and
+ * the published Final SPI, for the same filters. Separate from /overview so the attendance cards never wait for them.
+ */
+router.get("/overview/final", async (req, res): Promise<void> => {
+  const filter = readFilter(req, res);
+  if (!filter) return;
+  try {
+    const key = `overview-final:v1:${JSON.stringify(filter)}`;
+    let body = cacheGet<object>(key);
+    if (!body) {
+      body = await overviewFinal(filter);
+      cacheSet(key, body, 60 * 1000);
     }
     res.json(body);
   } catch (err) {

@@ -1,7 +1,9 @@
 import { bqQuery, BQ_HEAVY_QUERY_TIMEOUT_MS, BQ_LOCATION, PROD_SEQUENCE_TABLE } from "./bigquery.js";
 import { excludeInstituteSql, isExcludedInstitute } from "./excludedInstitutes.js";
 import { attendanceSource, getSkillAssessmentRows, latestSemesterSql, pastQuizSource, quizSource, REPORT_ROSTER_SQL, SKILL_ASSESSMENT_TABLE } from "./queries.js";
-import { buildFinalCoverage } from "./finalCoverageModel.js";
+import { buildFinalCoverage, latestFinalSemesters } from "./finalCoverageModel.js";
+import type { StudentSkillAssessment } from "./queries.js";
+import type { SavedReport } from "./reportCourses.js";
 import { getSkillAssessmentMap, reportCourseIn } from "./skillAssessmentMap.js";
 import { pastPlacesSnapshot } from "./pastSemesters.js";
 import { pastSemesterSql } from "./pastSemesterSql.js";
@@ -241,7 +243,7 @@ async function loadFinal(term?: string): Promise<QuizCoverageModel> {
   if (!reports) throw new Error("The saved student reports could not be loaded for the Final Skill Assessment tab");
   const places = placesFrom(classroom);
   return buildFinalCoverage({
-    reports,
+    reports: term ? reports : await latestFinalReports(reports, finals),
     finals,
     saMap: saMap.value,
     categoryOf: (campus, course) => categoryOf.get(`${campus}\t${plainCourseName(course)}`) ?? null,
@@ -249,6 +251,31 @@ async function loadFinal(term?: string): Promise<QuizCoverageModel> {
     shortSection,
     excluded: isExcludedInstitute,
   });
+}
+
+/**
+ * The current view of the Final Skill Assessment tab: each batch on its latest semester with a Final held, so a batch
+ * that has moved on to the next semester (CDU Batch-1: Semester 4) still shows its last Final (Semester 3). A student
+ * whose current report is of that semester keeps it; otherwise their saved report of that semester is used.
+ */
+async function latestFinalReports(reports: SavedReport[], finals: Map<string, StudentSkillAssessment[]>): Promise<SavedReport[]> {
+  const latest = latestFinalSemesters(finals);
+  const pastBySemester = new Map<string, Map<string, SavedReport>>();
+  const out: SavedReport[] = [];
+  for (const report of reports) {
+    const target = latest.get(`${(report.campus ?? "").trim()}\t${(report.batch ?? "").trim()}`);
+    if (!target || target === (report.semester ?? "").trim()) {
+      out.push(report);
+      continue;
+    }
+    let past = pastBySemester.get(target);
+    if (!past) {
+      past = new Map(((await loadSavedReports(target)) ?? []).map((r) => [r.studentKey, r]));
+      pastBySemester.set(target, past);
+    }
+    out.push(past.get(report.studentKey) ?? report);
+  }
+  return out;
 }
 
 const loaderFor = (type: CoverageType, term?: string): Promise<QuizCoverageModel> =>

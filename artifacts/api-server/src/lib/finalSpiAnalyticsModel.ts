@@ -54,6 +54,8 @@ export interface FinalAnalyticsFilters {
   to?: string;
   /** Part of the name, or the start of the student ID (hyphens optional). */
   student?: string;
+  /** Keep each batch on its latest published semester only (Overview with no Semester picked). */
+  latestPerBatch?: boolean;
 }
 
 export interface FinalGroupRow {
@@ -84,7 +86,7 @@ export interface FinalStudentRow {
 }
 
 export interface FinalAnalytics {
-  totals: FinalGroupRow & { seenOnly: number; notSeen: number };
+  totals: FinalGroupRow & { seenOnly: number; notSeen: number; batches: number; semesters: string[] };
   groupBy: "college" | "section";
   groups: FinalGroupRow[];
   spread: { band: FinalBand; students: number }[];
@@ -145,7 +147,19 @@ function group(name: string, rows: { row: FinalViewRow; status: FinalViewStatus 
   };
 }
 
-export function buildFinalAnalytics(all: FinalViewRow[], f: FinalAnalyticsFilters, pageRequest: PageRequest): FinalAnalytics {
+/** Each batch's latest published semester only. */
+function latestOnly(rows: FinalViewRow[]): FinalViewRow[] {
+  const latest = new Map<string, string>();
+  for (const r of rows) {
+    const key = `${r.college}\t${r.batch}`;
+    const cur = latest.get(key);
+    if (!cur || r.semester.localeCompare(cur, undefined, { numeric: true, sensitivity: "base" }) > 0) latest.set(key, r.semester);
+  }
+  return rows.filter((r) => latest.get(`${r.college}\t${r.batch}`) === r.semester);
+}
+
+export function buildFinalAnalytics(source: FinalViewRow[], f: FinalAnalyticsFilters, pageRequest: PageRequest): FinalAnalytics {
+  const all = f.latestPerBatch ? latestOnly(source) : source;
   // Place and result filters narrow everything; the date range narrows the events.
   const placed = all.filter((r) => matchesPlace(r, f) && (!f.band || bandOf(r) === f.band));
   const withStatus = placed.map((row) => {
@@ -158,6 +172,8 @@ export function buildFinalAnalytics(all: FinalViewRow[], f: FinalAnalyticsFilter
     ...total,
     seenOnly: withStatus.filter((x) => x.status === "seen").length,
     notSeen: withStatus.filter((x) => x.status === "not_seen").length,
+    batches: new Set(placed.map((r) => `${r.college}\t${r.batch}`)).size,
+    semesters: [...new Set(placed.map((r) => r.semester))].sort((a, b) => a.localeCompare(b, undefined, { numeric: true })),
   };
 
   // One college picked: by section; otherwise by college.

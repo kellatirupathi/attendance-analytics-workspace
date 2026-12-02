@@ -22,7 +22,8 @@ import { Donut, HBars, Trend, useTip, type DonutItem, type TipProps } from "@/co
  * Overview: every figure is the student report's own (tiers, attendance, quiz and Skill Assessment averages), rolled
  * up on the server from the saved reports, so the cards agree with the Student Directory, Student Attendance Stats
  * and Assessments. The server limits everything to the user's own colleges and subjects. One layout for every role:
- * attendance first, then assessments. No SPI figures until the Final Skill Assessment ("Coming soon", as elsewhere).
+ * attendance, assessments, then Final SPI. FSA and Final SPI come from /overview/final (the Assessments FSA data and
+ * the published Final SPI, each batch on its latest semester when no Semester is picked); "Coming soon" until then.
  */
 const STALE = 5 * 60_000;
 const pct = (v: number | null | undefined) => (v == null ? "–" : `${v.toFixed(1)}%`);
@@ -32,7 +33,7 @@ const TIER_ITEMS: { key: "eligible" | "recovery_eligible" | "at_risk" | "ineligi
   { key: "eligible", field: "eligible", label: "Eligible", hint: `≥ ${TIER_ELIGIBLE}%`, color: ATTENDANCE_TIERS[0]!.color, bg: ATTENDANCE_TIERS[0]!.bg },
   // The donut slice for Recovery is a brighter amber than its text colour, so it can be told apart from At risk.
   { key: "recovery_eligible", field: "recovery", label: "Recovery", hint: `${TIER_RECOVERY}–${TIER_ELIGIBLE - 1}%`, color: "#E3A008", bg: ATTENDANCE_TIERS[1]!.bg },
-  { key: "at_risk", field: "atRisk", label: "At risk", hint: `${TIER_AT_RISK}–${TIER_RECOVERY - 1}%`, color: ATTENDANCE_TIERS[2]!.color, bg: ATTENDANCE_TIERS[2]!.bg },
+  { key: "at_risk", field: "atRisk", label: "At Risk", hint: `${TIER_AT_RISK}–${TIER_RECOVERY - 1}%`, color: ATTENDANCE_TIERS[2]!.color, bg: ATTENDANCE_TIERS[2]!.bg },
   { key: "ineligible", field: "ineligible", label: "Ineligible", hint: `< ${TIER_AT_RISK}%`, color: ATTENDANCE_TIERS[3]!.color, bg: ATTENDANCE_TIERS[3]!.bg },
 ];
 
@@ -71,7 +72,7 @@ function Seg<T extends string>({ value, options, onChange, label }: { value: T; 
   );
 }
 
-function ViewAll({ href, label = "View all" }: { href: string; label?: string }) {
+function ViewAll({ href, label = "View All" }: { href: string; label?: string }) {
   const [, setLocation] = useLocation();
   return (
     <button type="button" onClick={() => setLocation(href)} className={cn("inline-flex items-center gap-1 whitespace-nowrap rounded px-1 text-xs font-semibold text-violet-700 hover:underline", focusRing)}>
@@ -81,13 +82,14 @@ function ViewAll({ href, label = "View all" }: { href: string; label?: string })
 }
 
 /** A number card; the value sits on the card's bottom line so values stay level when a label wraps. */
-function Kpi({ label, value, color, loading, href }: { label: string; value: string; color?: string; loading: boolean; href?: string }) {
+function Kpi({ label, value, color, loading, href, hint }: { label: string; value: string; color?: string; loading: boolean; href?: string; hint?: string }) {
   const [, setLocation] = useLocation();
   const body = (
     <>
       {color && <span className="absolute bottom-3 left-0 top-3 w-[3px] rounded-r" style={{ background: color }} aria-hidden="true" />}
       <span className="text-xs font-medium text-slate-500">{label}</span>
       {loading ? <span className="mt-auto h-7 w-16 animate-pulse rounded bg-slate-100" /> : <span className="mt-auto text-xl font-bold tabular-nums tracking-tight text-slate-900" style={color ? { color } : undefined}>{value}</span>}
+      {hint && !loading && <span className="text-[11.5px] text-slate-500">{hint}</span>}
     </>
   );
   const box = "relative flex h-full min-h-[4.5rem] flex-col gap-1 rounded-xl border border-slate-200 bg-white px-4 py-3 text-left shadow-sm";
@@ -105,7 +107,7 @@ function SoonKpi({ label }: { label: string }) {
   return (
     <div className="flex h-full min-h-[4.5rem] flex-col gap-1 rounded-xl border border-dashed border-slate-300 bg-white px-4 py-3 shadow-sm">
       <span className="text-xs font-medium text-slate-500">{label}</span>
-      <span className="mt-auto inline-flex w-fit items-center rounded-full bg-violet-50 px-2.5 py-0.5 text-xs font-semibold text-violet-700">Coming soon</span>
+      <span className="mt-auto inline-flex w-fit items-center rounded-full bg-violet-50 px-2.5 py-0.5 text-xs font-semibold text-violet-700">Coming Soon</span>
     </div>
   );
 }
@@ -134,6 +136,7 @@ export default function Overview() {
   const [quizRankOrder, setQuizRankOrder] = useState<"top" | "bottom">("top");
   const [quizSubject, setQuizSubject] = useState<QuizMetric>("classroom");
   const [quizSubjectOrder, setQuizSubjectOrder] = useState<"top" | "bottom">("top");
+  const [spiOrder, setSpiOrder] = useState<"top" | "bottom">("top");
 
   const options = useQuery({ queryKey: ["directory-options", filters.term], queryFn: () => directoryApi.options(filters.term), staleTime: STALE, placeholderData: keepPreviousData });
   const data = useQuery({ queryKey: ["overview", filters], queryFn: () => overviewApi.data(filters), staleTime: STALE, placeholderData: keepPreviousData });
@@ -143,12 +146,17 @@ export default function Overview() {
     return { dateFrom: format(subDays(today, period === "last30" ? 30 : 7), "yyyy-MM-dd"), dateTo: format(today, "yyyy-MM-dd") };
   }, [period]);
   const trend = useQuery({ queryKey: ["overview-trend", filters, dates], queryFn: () => overviewApi.trend(filters, dates), staleTime: STALE, placeholderData: keepPreviousData });
+  const finalQ = useQuery({ queryKey: ["overview-final", filters], queryFn: () => overviewApi.final(filters), staleTime: STALE, placeholderData: keepPreviousData });
   /** Old numbers stay on screen while the new filters load. */
   const updating = (data.isFetching && data.isPlaceholderData) || (trend.isFetching && trend.isPlaceholderData);
 
   const opt = options.data;
   const o = data.data;
   const s = o?.summary;
+  const fin = finalQ.data;
+  const finLoading = finalQ.isLoading;
+  const fs = fin?.final;
+  const published = (fs?.students ?? 0) > 0;
   const loading = data.isLoading;
   const go = (href: string) => setLocation(href);
   /** A single-college user: the college is fixed. */
@@ -207,7 +215,7 @@ export default function Overview() {
       .slice(0, 5)
       .map((r) => ({ name: name(r), value: value(r), display: value(r)!.toFixed(1), tip: tipBox(r.college ? `${name(r)} · ${r.college}` : name(r), `${value(r)!.toFixed(1)}%${unit} · ${fmtInt(r.students)} students`) }));
   const orderSeg = (value: "top" | "bottom", onChange: (v: "top" | "bottom") => void) => <Seg label="Order" value={value} onChange={onChange} options={[["top", "Top 5"], ["bottom", "Bottom 5"]] as const} />;
-  const firstText = (order: "top" | "bottom") => (order === "bottom" ? "Lowest first" : "Highest first");
+  const firstText = (order: "top" | "bottom") => (order === "bottom" ? "Lowest First" : "Highest First");
   const selectGroup = (i: number, rows: { name: string }[]) => {
     if (!showColleges) return;
     const name = rows[i]?.name;
@@ -226,24 +234,46 @@ export default function Overview() {
   const tabTier = TIER_ITEMS.find((x) => x.field === tab)!;
 
   /* ---- assessment cards ---- */
-  const quizRankRows = ranked(groups, (r) => r[quizRank] ?? null, quizRankOrder, groupName, ` ${QUIZ_NAME[quizRank]} avg`);
-  const quizSubjectRows = ranked(o?.subjects ?? [], (r) => r[quizSubject] ?? null, quizSubjectOrder, (r) => r.name, ` ${QUIZ_NAME[quizSubject]} avg`);
+  // FSA from the Assessments FSA data (absent = 0), so the chart agrees with the FSA Avg card and the Assessments tab.
+  const fsaBySubject = new Map((fin?.fsa.subjects ?? []).map((c) => [c.name, c.avg]));
+  const fsaGroups: OverviewRank[] = showColleges
+    ? (fin?.fsa.colleges ?? []).map((c) => ({ name: c.name, students: c.students, attendance: null, classroom: null, module: null, skill: null, final: c.avg }))
+    : groups;
+  const quizRankRows = ranked(quizRank === "final" ? fsaGroups : groups, (r) => r[quizRank] ?? null, quizRankOrder, groupName, ` ${QUIZ_NAME[quizRank]} Avg`);
+  const subjectsWithFsa = (o?.subjects ?? []).map((r) => ({ ...r, final: fsaBySubject.get(r.name) ?? null }));
+  const quizSubjectRows = ranked(subjectsWithFsa, (r) => r[quizSubject] ?? null, quizSubjectOrder, (r) => r.name, ` ${QUIZ_NAME[quizSubject]} Avg`);
+
+  /* ---- Final SPI ---- */
+  const spiRows = (fs?.groups ?? [])
+    .filter((g) => g.avgSpi != null)
+    .sort((a, b) => (spiOrder === "bottom" ? a.avgSpi! - b.avgSpi! : b.avgSpi! - a.avgSpi!) || a.name.localeCompare(b.name))
+    .slice(0, 5)
+    .map((g) => ({ name: fs?.groupBy === "section" ? `Section ${g.name}` : g.name, value: g.avgSpi! * 10, display: g.avgSpi!.toFixed(2), tip: tipBox(g.name, `Average SPI ${g.avgSpi!.toFixed(2)} · ${fmtInt(g.withSpi)} of ${fmtInt(g.students)} students with an SPI`) }));
+  const share = (n: number) => (fs && fs.students ? `${((n / fs.students) * 100).toFixed(1)}% of students` : "");
+  const semesterText = fs?.semesters.length === 1 ? fs.semesters[0] : fs?.semesters.length ? `${fs.semesters.length} semesters` : "";
 
   const exportOverview = () => {
     if (!o) return;
     const rows: (string | number)[][] = [
-      ["Total students", o.summary.students],
-      ["Overall attendance % (present ÷ held)", o.summary.avgAttendance ?? ""],
+      ["Total Students", o.summary.students],
+      ["Overall Attendance % (present ÷ held)", o.summary.avgAttendance ?? ""],
       ["Eligible", o.summary.eligible],
       ["Recovery", o.summary.recovery],
-      ["At risk", o.summary.atRisk],
+      ["At Risk", o.summary.atRisk],
       ["Ineligible", o.summary.ineligible],
-      ["No sessions yet", o.summary.noSessions],
-      ["Classroom Quiz avg %", o.assessment.classroom ?? ""],
-      ["Module Quiz avg %", o.assessment.module ?? ""],
-      ["Skill Assessment avg %", o.assessment.skill ?? ""],
-      ["Final Skill Assessment avg %", o.assessment.final ?? ""],
-      ...o.colleges.map((c) => [`College: ${c.name}`, `${c.students} students; attendance ${c.attendance ?? "–"}%; Classroom Quiz ${c.classroom ?? "–"}%; Module Quiz ${c.module ?? "–"}%; Skill Assessment ${c.skill ?? "–"}%; Final Skill Assessment ${c.final ?? "–"}%`]),
+      ["No Sessions Yet", o.summary.noSessions],
+      ["Classroom Quiz Avg %", o.assessment.classroom ?? ""],
+      ["Module Quiz Avg %", o.assessment.module ?? ""],
+      ["Skill Assessment Avg %", o.assessment.skill ?? ""],
+      ["FSA Avg % (absent = 0)", fin?.fsa.avg ?? ""],
+      ["Students With Final SPI", fs?.students ?? ""],
+      ["Got SPI", fs?.withSpi ?? ""],
+      ["Skill Debt", fs?.skillDebt ?? ""],
+      ["No FSA", fs?.noFsa ?? ""],
+      ["Average SPI", fs?.avgSpi ?? ""],
+      ["Opened Score Card", fs?.opened ?? ""],
+      ...o.colleges.map((c) => [`College: ${c.name}`, `${c.students} students; attendance ${c.attendance ?? "–"}%; Classroom Quiz ${c.classroom ?? "–"}%; Module Quiz ${c.module ?? "–"}%; Skill Assessment ${c.skill ?? "–"}%; FSA ${fin?.fsa.colleges.find((x) => x.name === c.name)?.avg ?? "–"}%`]),
+      ...(fs?.groups ?? []).map((g) => [`Final SPI: ${g.name}`, `${g.students} students; ${g.withSpi} with SPI; Average SPI ${g.avgSpi ?? "–"}`]),
     ];
     exportCsv("overview.csv", ["Measure", "Value"], rows);
   };
@@ -316,8 +346,8 @@ export default function Overview() {
             </SectionTitle>
             <span id="ov-attendance" className="sr-only">Attendance</span>
             <div className="grid grid-cols-2 gap-3 md:grid-cols-3 xl:grid-cols-6">
-              <Kpi label="Total students" value={fmtInt(s?.students ?? 0)} loading={loading} href={dirHref()} />
-              <Kpi label="Overall attendance" value={pct(s?.avgAttendance)} loading={loading} href="/dashboard/attendance-stats" />
+              <Kpi label="Total Students" value={fmtInt(s?.students ?? 0)} loading={loading} href={dirHref()} />
+              <Kpi label="Overall Attendance" value={pct(s?.avgAttendance)} loading={loading} href="/dashboard/attendance-stats" />
               {TIER_ITEMS.map((t) => (
                 <Kpi key={t.key} label={t.label} value={fmtInt(s?.[t.field] ?? 0)} color={t.color} loading={loading} href={dirHref(t.key)} />
               ))}
@@ -326,21 +356,21 @@ export default function Overview() {
             <div className="mt-4 grid grid-cols-1 gap-4 xl:grid-cols-12">
               <div className="min-w-0 xl:col-span-6">
                 <Card
-                  title="Attendance trend"
+                  title="Attendance Trend"
                   right={
                     <select aria-label="Trend period" className={cn(selectClass, "h-8 w-auto py-0 text-xs")} value={period} onChange={(e) => setPeriod(e.target.value as typeof period)}>
-                      <option value="semester">Semester to date · weekly</option>
-                      <option value="last30">Last 30 days · weekly</option>
-                      <option value="last7">Last 7 days</option>
+                      <option value="semester">Semester to Date · Weekly</option>
+                      <option value="last30">Last 30 Days · Weekly</option>
+                      <option value="last7">Last 7 Days</option>
                     </select>
                   }
                 >
-                  {trend.isLoading ? <Skeleton className="h-56 w-full" /> : trendPoints.length === 0 ? <p className="my-auto py-10 text-center text-sm text-slate-500">No sessions in this period</p> : <Trend points={trendPoints} tip={tip.props as TipProps} label="Weekly attendance" format={(v) => `${v.toFixed(1)}%`} />}
+                  {trend.isLoading ? <Skeleton className="h-56 w-full" /> : trendPoints.length === 0 ? <p className="my-auto py-10 text-center text-sm text-slate-500">No sessions in this period.</p> : <Trend points={trendPoints} tip={tip.props as TipProps} label="Weekly attendance" format={(v) => `${v.toFixed(1)}%`} />}
                 </Card>
               </div>
               <div className="min-w-0 xl:col-span-6">
                 <Card
-                  title="Attendance distribution"
+                  title="Attendance Distribution"
                   footer={s && s.noSessions > 0 ? <span>{fmtInt(s.noSessions)} {s.noSessions === 1 ? "student has" : "students have"} no sessions yet</span> : undefined}
                 >
                   {loading || !s ? <Skeleton className="h-56 w-full" /> : <Donut total={TIER_ITEMS.reduce((n, t) => n + s[t.field], 0)} items={TIER_ITEMS.map((t): DonutItem => ({ key: t.key, label: t.label, hint: t.hint, count: s[t.field], color: t.color }))} onSelect={(key) => go(dirHref(key))} />}
@@ -349,20 +379,20 @@ export default function Overview() {
             </div>
 
             <div className="mt-4 grid grid-cols-1 gap-4 lg:grid-cols-2">
-              <Card title={`${groupTitle} attendance`} right={orderSeg(attOrder, setAttOrder)} footer={<><span>{firstText(attOrder)}</span><ViewAll href={showColleges ? "/dashboard/attendance-stats" : "/dashboard/attendance-stats?group=university_section"} /></>}>
+              <Card title={`${groupTitle} Attendance`} right={orderSeg(attOrder, setAttOrder)} footer={<><span>{firstText(attOrder)}</span><ViewAll href={showColleges ? "/dashboard/attendance-stats" : "/dashboard/attendance-stats?group=university_section"} /></>}>
                 {loading ? <Skeleton className="h-44 w-full" /> : <HBars rows={attRows} max={100} tip={tip.props} onSelect={(i) => selectGroup(i, attRows)} />}
               </Card>
-              <Card title="Subject attendance" right={orderSeg(subjectOrder, setSubjectOrder)} footer={<><span>{firstText(subjectOrder)}</span><ViewAll href="/dashboard/attendance-stats?group=university_subject" /></>}>
+              <Card title="Subject Attendance" right={orderSeg(subjectOrder, setSubjectOrder)} footer={<><span>{firstText(subjectOrder)}</span><ViewAll href="/dashboard/attendance-stats?group=university_subject" /></>}>
                 {loading ? <Skeleton className="h-44 w-full" /> : <HBars rows={subjectAttRows} max={100} tip={tip.props} onSelect={(i) => change({ subject: subjectAttRows[i]?.name ?? "" })} />}
               </Card>
             </div>
 
             <div className="mt-4">
               <Card
-                title="Students requiring attention"
+                title="Students Requiring Attention"
                 right={
                   <div role="tablist" aria-label="Tier" className="inline-flex rounded-lg border border-slate-200 bg-slate-50 p-0.5">
-                    {([["atRisk", "At risk", o?.attention.atRisk.total], ["ineligible", "Ineligible", o?.attention.ineligible.total]] as const).map(([k, label, n]) => {
+                    {([["atRisk", "At Risk", o?.attention.atRisk.total], ["ineligible", "Ineligible", o?.attention.ineligible.total]] as const).map(([k, label, n]) => {
                       const t = TIER_ITEMS.find((x) => x.field === k)!;
                       return (
                         <button key={k} type="button" role="tab" aria-selected={tab === k} onClick={() => setTab(k)} className={cn("inline-flex min-h-7 items-center gap-1.5 rounded-md px-2.5 text-xs font-semibold", focusRing, tab === k ? "bg-white text-slate-900 shadow-sm" : "text-slate-500")}>
@@ -372,7 +402,7 @@ export default function Overview() {
                     })}
                   </div>
                 }
-                footer={<><span>Lowest attendance first</span>{att && <ViewAll href={dirHref(tabTier.key)} label={`View all ${fmtInt(att.total)}`} />}</>}
+                footer={<><span>Lowest Attendance First</span>{att && <ViewAll href={dirHref(tabTier.key)} label={`View All ${fmtInt(att.total)}`} />}</>}
               >
                 {loading ? (
                   <Skeleton className="h-44 w-full" />
@@ -392,7 +422,7 @@ export default function Overview() {
                     ))}
                   </ul>
                 ) : (
-                  <p className="my-auto py-8 text-center text-sm text-slate-500">No students in this group</p>
+                  <p className="my-auto py-8 text-center text-sm text-slate-500">No students in this group.</p>
                 )}
               </Card>
             </div>
@@ -401,27 +431,35 @@ export default function Overview() {
           {/* ---------------- Assessments ---------------- */}
           <section aria-labelledby="ov-assessments">
             <SectionTitle title="Assessments">
-              <span className="text-xs text-slate-500">Average of course scores · a quiz not attempted counts as 0</span>
+              <span className="text-xs text-slate-500">Average of course scores · a quiz or assessment not attempted counts as 0</span>
             </SectionTitle>
             <span id="ov-assessments" className="sr-only">Assessments</span>
             <div className="grid grid-cols-2 gap-3 md:grid-cols-3 xl:grid-cols-5">
-              <Kpi label="Classroom Quiz avg" value={pct(o?.assessment.classroom)} loading={loading} href="/dashboard/assessments?type=cq" />
-              <Kpi label="Module Quiz avg" value={pct(o?.assessment.module)} loading={loading} href="/dashboard/assessments?type=mq" />
-              <Kpi label="Skill Assessment avg" value={pct(o?.assessment.skill)} loading={loading} href="/dashboard/assessments?type=skill" />
-              {o?.assessment.final != null ? <Kpi label="FSA avg" value={pct(o.assessment.final)} loading={loading} /> : <SoonKpi label="FSA avg" />}
-              <SoonKpi label="SPI" />
+              <Kpi label="Classroom Quiz Avg" value={pct(o?.assessment.classroom)} loading={loading} href="/dashboard/assessments?type=cq" />
+              <Kpi label="Module Quiz Avg" value={pct(o?.assessment.module)} loading={loading} href="/dashboard/assessments?type=mq" />
+              <Kpi label="Skill Assessment Avg" value={pct(o?.assessment.skill)} loading={loading} href="/dashboard/assessments?type=skill" />
+              {finLoading || fin?.fsa.avg != null ? (
+                <Kpi label="FSA Avg" value={pct(fin?.fsa.avg)} loading={finLoading} href="/dashboard/assessments?type=final" hint={fin ? `${fmtInt(fin.fsa.written)} of ${fmtInt(fin.fsa.held)} written` : undefined} />
+              ) : (
+                <SoonKpi label="FSA Avg" />
+              )}
+              {finLoading || (published && fs?.avgSpi != null) ? (
+                <Kpi label="Average SPI" value={fs?.avgSpi == null ? "–" : fs.avgSpi.toFixed(2)} loading={finLoading} hint={fs ? `${fmtInt(fs.withSpi)} ${fs.withSpi === 1 ? "student" : "students"} · ${fmtInt(fs.batches)} ${fs.batches === 1 ? "batch" : "batches"} published` : undefined} />
+              ) : (
+                <SoonKpi label="Average SPI" />
+              )}
             </div>
 
             <div className="mt-4 grid grid-cols-1 gap-4 xl:grid-cols-2">
               <Card
-                title={`${groupTitle} assessment averages`}
+                title={`${groupTitle} Assessment Averages`}
                 right={<><Seg label="Assessment" value={quizRank} onChange={(v) => setQuizRank(v as QuizMetric)} options={QUIZ_METRICS} />{orderSeg(quizRankOrder, setQuizRankOrder)}</>}
                 footer={<><span>{QUIZ_NAME[quizRank]} · {firstText(quizRankOrder).toLowerCase()}</span><ViewAll href="/dashboard/assessments" /></>}
               >
                 {loading ? <Skeleton className="h-44 w-full" /> : <HBars rows={quizRankRows} max={100} tip={tip.props} onSelect={(i) => selectGroup(i, quizRankRows)} />}
               </Card>
               <Card
-                title="Subject assessment averages"
+                title="Subject Assessment Averages"
                 right={<><Seg label="Assessment" value={quizSubject} onChange={(v) => setQuizSubject(v as QuizMetric)} options={QUIZ_METRICS} />{orderSeg(quizSubjectOrder, setQuizSubjectOrder)}</>}
                 footer={<><span>{QUIZ_NAME[quizSubject]} · {firstText(quizSubjectOrder).toLowerCase()}</span><ViewAll href="/dashboard/assessments" /></>}
               >
@@ -429,6 +467,47 @@ export default function Overview() {
               </Card>
             </div>
           </section>
+
+          {/* ---------------- Final SPI (published) ---------------- */}
+          {published && fs && (
+            <section aria-labelledby="ov-final">
+              <SectionTitle title="Final SPI">
+                <span className="text-xs text-slate-500">Published Final SPI{semesterText ? ` · ${semesterText}` : ""} · each batch on its latest published semester</span>
+              </SectionTitle>
+              <span id="ov-final" className="sr-only">Final SPI</span>
+              <div className="grid grid-cols-2 gap-3 xl:grid-cols-4">
+                <Kpi label="Students With Final SPI" value={fmtInt(fs.students)} loading={finLoading} hint={`${fmtInt(fs.batches)} ${fs.batches === 1 ? "batch" : "batches"}${semesterText ? ` · ${semesterText}` : ""}`} />
+                <Kpi label="Got SPI" value={fmtInt(fs.withSpi)} loading={finLoading} hint={share(fs.withSpi)} />
+                <Kpi label="Skill Debt" value={fmtInt(fs.skillDebt)} loading={finLoading} hint={share(fs.skillDebt)} color="#BE123C" />
+                <Kpi label="Opened Score Card" value={fs.students ? `${((fs.opened / fs.students) * 100).toFixed(1)}%` : "–"} loading={finLoading} hint={`${fmtInt(fs.opened)} ${fs.opened === 1 ? "student" : "students"}`} href="/dashboard/spi-analytics?tab=final" />
+              </div>
+              <div className="mt-4 grid grid-cols-1 gap-4 xl:grid-cols-2">
+                <Card title="Result Mix" footer={<><span>Skill Debt = F or Ab in any course</span><ViewAll href="/dashboard/spi-analytics?tab=final" /></>}>
+                  <div className="flex h-7 gap-0.5 overflow-hidden rounded-lg" role="img" aria-label={`SPI ${fs.withSpi}, Skill Debt ${fs.skillDebt}, No FSA ${fs.noFsa}`}>
+                    {([["SPI", fs.withSpi, "bg-brand-50 text-brand-800"], ["Skill Debt", fs.skillDebt, "bg-rose-50 text-rose-700"], ["No FSA", fs.noFsa, "bg-slate-100 text-slate-600"]] as const)
+                      .filter(([, n]) => n > 0)
+                      .map(([label, n, tone]) => (
+                        <div key={label} style={{ flexGrow: n }} className={cn("grid min-w-[44px] basis-0 place-items-center whitespace-nowrap px-1 text-xs font-bold", tone)}>
+                          {fmtInt(n)}
+                        </div>
+                      ))}
+                  </div>
+                  <div className="mt-3 flex flex-wrap gap-x-4 gap-y-1 text-xs text-slate-500">
+                    <span className="inline-flex items-center gap-1.5"><i className="inline-block h-2.5 w-2.5 rounded-[3px] bg-brand-600" />SPI · {fmtInt(fs.withSpi)}</span>
+                    <span className="inline-flex items-center gap-1.5"><i className="inline-block h-2.5 w-2.5 rounded-[3px] bg-rose-500" />Skill Debt · {fmtInt(fs.skillDebt)}</span>
+                    <span className="inline-flex items-center gap-1.5"><i className="inline-block h-2.5 w-2.5 rounded-[3px] bg-slate-400" />No FSA · {fmtInt(fs.noFsa)}</span>
+                  </div>
+                </Card>
+                <Card
+                  title={fs.groupBy === "section" ? "Section Average SPI" : "College Average SPI"}
+                  right={orderSeg(spiOrder, setSpiOrder)}
+                  footer={<><span>Students with an SPI · out of 10 · {firstText(spiOrder)}</span><ViewAll href="/dashboard/spi-analytics?tab=final" /></>}
+                >
+                  {finLoading ? <Skeleton className="h-44 w-full" /> : spiRows.length ? <HBars rows={spiRows} max={100} tip={tip.props} /> : <p className="my-auto py-8 text-center text-sm text-slate-500">No student has an SPI yet (Skill Debt).</p>}
+                </Card>
+              </div>
+            </section>
+          )}
         </div>
       )}
       {tip.layer}

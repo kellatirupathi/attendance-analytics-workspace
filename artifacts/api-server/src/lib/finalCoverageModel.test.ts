@@ -91,3 +91,27 @@ test("cards and tables from the shared model: participation = written ÷ held, s
   const students = studentRows(m, {});
   assert.deepEqual(students.map((s) => [s.uid, s.scheduled, s.completed]).sort(), [["a", 2, 2], ["b", 2, 1]]);
 });
+
+test("latest semester with a Final held, per batch (numeric order, not-held rows ignored)", async () => {
+  const { latestFinalSemesters } = await import("./finalCoverageModel.js");
+  const finals = new Map([
+    ["a", [fsa({ semester: "Semester 2" }), fsa({ semester: "Semester 3" })]],
+    ["b", [fsa({ semester: "Semester 10", held: false }), fsa({ semester: "Semester 9" })]],
+    ["c", [fsa({ college: "Takshasila", batch: "T B1", semester: "Semester 1" })]],
+  ]);
+  const m = latestFinalSemesters(finals);
+  assert.equal(m.get("CDU\tCDU Batch -1"), "Semester 9");
+  assert.equal(m.get("Takshasila\tT B1"), "Semester 1");
+});
+
+test("a place of another semester is not used (CDU: Classroom Quiz place is Semester 4, the Final report is Semester 3)", () => {
+  map.clear();
+  put("BACKEND_DEVELOPMENT", "Back End Development");
+  const m = buildFinalCoverage({
+    ...input([report("a")], { a: [fsa({ scorePct: 70 })] }),
+    placeOf: () => ({ section: "S-099", name: "Current Name", semester: "Semester 4", batch: "CDU Batch -1", ended: false }),
+  });
+  assert.equal(m.rows.length, 1);
+  assert.equal(m.rows[0]!.semester, "Semester 3");
+  assert.equal(m.rows[0]!.section, "S-001");
+});

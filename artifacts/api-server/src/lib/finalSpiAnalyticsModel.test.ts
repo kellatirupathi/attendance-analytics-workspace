@@ -112,3 +112,19 @@ test("no published results: empty but well formed", () => {
   assert.equal(a.spread.length, 7);
   assert.equal(a.students.rows.length, 0);
 });
+
+test("latest published semester per batch; batches and semesters in totals", () => {
+  const two = [
+    row("p", { semester: "Semester 2" }),
+    row("p", { semester: "Semester 3" }),
+    row("q", { semester: "Semester 3" }),
+    row("r", { college: "Takshasila", batch: "T B1", semester: "Semester 1" }),
+  ];
+  const all = buildFinalAnalytics(two, {}, ALL);
+  assert.equal(all.totals.students, 4);
+  assert.deepEqual(all.totals.semesters, ["Semester 1", "Semester 2", "Semester 3"]);
+  const latest = buildFinalAnalytics(two, { latestPerBatch: true }, ALL);
+  assert.equal(latest.totals.students, 3);
+  assert.equal(latest.totals.batches, 2);
+  assert.deepEqual(latest.totals.semesters, ["Semester 1", "Semester 3"]);
+});

@@ -37,7 +37,9 @@ export function buildFinalCoverage(input: FinalCoverageInput): QuizCoverageModel
   for (const report of input.reports) {
     const campus = (report.campus ?? "").trim();
     if (!campus || input.excluded(campus)) continue;
-    const known = input.placeOf(report.studentKey);
+    // The Classroom Quiz place is of the current semester: used only for a report of that same semester.
+    const place = input.placeOf(report.studentKey);
+    const known = place && (!place.semester || !report.semester || place.semester.trim() === report.semester.trim()) ? place : undefined;
     const semester = (known?.semester ?? report.semester ?? "").trim();
     const batch = (known?.batch ?? report.batch ?? "").trim() || "Unknown";
     const section = known?.section || input.shortSection(report.section);
@@ -93,4 +95,21 @@ export function buildFinalCoverage(input: FinalCoverageInput): QuizCoverageModel
   }
   const reportCourses = new Map(input.reports.map((r) => [r.studentKey, r.courses.map((c) => c.name.trim())]));
   return { rows, plan: [], mode: "skill", reportCourses, skillRounds, skillColleges };
+}
+
+/** Semester titles in order (Semester 10 after Semester 9). */
+const semesterOrder = (a: string, b: string) => a.localeCompare(b, undefined, { numeric: true, sensitivity: "base" });
+
+/** Each batch's latest semester with a Final held ("college<TAB>batch" → semester title). */
+export function latestFinalSemesters(finals: Map<string, StudentSkillAssessment[]>): Map<string, string> {
+  const latest = new Map<string, string>();
+  for (const rows of finals.values()) {
+    for (const f of rows) {
+      if (!f.held) continue;
+      const key = `${f.college.trim()}\t${f.batch.trim()}`;
+      const cur = latest.get(key);
+      if (!cur || semesterOrder(f.semester.trim(), cur) > 0) latest.set(key, f.semester.trim());
+    }
+  }
+  return latest;
 }

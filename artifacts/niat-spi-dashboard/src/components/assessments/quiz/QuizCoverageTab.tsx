@@ -234,7 +234,15 @@ export function QuizCoverageTab({ quizType, tabs, filters, onFiltersChange }: { 
         {isSkill(quizType) && o?.missingColleges?.length ? (
           <div role="note" className="rounded-xl border border-amber-200 bg-amber-50 px-5 py-3 text-sm text-amber-900">
             <p>
-              <span className="font-semibold">{o.missingColleges.length} {o.missingColleges.length === 1 ? "college has" : "colleges have"} no {QUIZ_LABEL[quizType].name} results on the student report</span>, so the numbers above do not include {o.missingColleges.length === 1 ? "it" : "them"}. Their assessment data is not linked to report courses yet.
+              {isFinal(quizType) ? (
+                <>
+                  <span className="font-semibold">{o.missingColleges.length} {o.missingColleges.length === 1 ? "college has" : "colleges have"} no Final Skill Assessment yet</span>, so the numbers above do not include {o.missingColleges.length === 1 ? "it" : "them"}.
+                </>
+              ) : (
+                <>
+                  <span className="font-semibold">{o.missingColleges.length} {o.missingColleges.length === 1 ? "college has" : "colleges have"} no {QUIZ_LABEL[quizType].name} results on the student report</span>, so the numbers above do not include {o.missingColleges.length === 1 ? "it" : "them"}. Their assessment data is not linked to report courses yet.
+                </>
+              )}
             </p>
             <details className="mt-1">
               <summary className="cursor-pointer text-xs font-medium underline">Show {o.missingColleges.length === 1 ? "college" : "colleges"}</summary>

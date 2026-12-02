@@ -47,6 +47,30 @@ export interface OverviewData {
   attention: { atRisk: { total: number; rows: OverviewAttentionRow[] }; ineligible: { total: number; rows: OverviewAttentionRow[] } };
 }
 
+/** FSA and Final SPI figures for the Overview (GET /api/dashboard/directory/overview/final). */
+export interface OverviewFinal {
+  fsa: {
+    /** Average of course Final scores, absent = 0 (as Assessments → Final Skill Assessment). */
+    avg: number | null;
+    written: number;
+    held: number;
+    colleges: { name: string; students: number; avg: number | null }[];
+    subjects: { name: string; avg: number | null }[];
+  };
+  final: {
+    students: number;
+    withSpi: number;
+    skillDebt: number;
+    noFsa: number;
+    avgSpi: number | null;
+    opened: number;
+    batches: number;
+    semesters: string[];
+    groupBy: "college" | "section";
+    groups: { name: string; students: number; withSpi: number; avgSpi: number | null }[];
+  };
+}
+
 export interface TrendPoint {
   week: string;
   present: number;
@@ -65,6 +89,8 @@ async function getJson<T>(path: string): Promise<T> {
 
 export const overviewApi = {
   data: (f: OverviewFilters) => getJson<OverviewData>(`/api/dashboard/directory/overview?${directoryQuery(f)}`),
+  /** FSA and published Final SPI for the same filters (each batch on its latest semester when none is picked). */
+  final: (f: OverviewFilters) => getJson<OverviewFinal>(`/api/dashboard/directory/overview/final?${directoryQuery(f)}`),
   /** Weekly present ÷ held for the same filters; the date window applies to this chart only. */
   trend: (f: OverviewFilters, window: { dateFrom?: string; dateTo?: string }) =>
     getJson<{ points: TrendPoint[] }>(`/api/dashboard/directory/overview/trend?${directoryQuery(f, { dateFrom: window.dateFrom, dateTo: window.dateTo })}`),
