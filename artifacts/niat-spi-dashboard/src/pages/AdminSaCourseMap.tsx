@@ -118,7 +118,12 @@ export default function AdminSaCourseMap() {
             type="button"
             role="tab"
             aria-selected={kind === value}
-            onClick={() => setKind(value)}
+            onClick={() => {
+              setKind(value);
+              // Final Skill Assessments are held at the end of a semester, which then counts as ended: show every
+              // semester on that tab, and go back to the current semester on the others.
+              setCurrentOnly(value !== "fsa");
+            }}
             className={cn(
               "-mb-px min-h-11 whitespace-nowrap border-b-2 px-4 text-sm font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-500",
               kind === value ? "border-brand-600 text-brand-700" : "border-transparent text-slate-600 hover:text-slate-900",
