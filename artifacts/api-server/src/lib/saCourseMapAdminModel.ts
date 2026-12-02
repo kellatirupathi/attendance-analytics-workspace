@@ -170,6 +170,8 @@ export function planMappingChange(row: MappingRow | undefined, input: string | n
 /** "sa": the course has Skill Assessments; "fsa": it has a Final Skill Assessment. One row can be both. */
 export type AssessmentKind = "all" | "sa" | "fsa";
 export type MapStatusFilter = "to-confirm" | "mapped" | "all";
+/** Semester Status filter: "running" = the batch's live reports are this semester; "ended" = not; "all". */
+export type SemesterPeriod = "running" | "ended" | "all";
 
 export interface MapFilter {
   kind: AssessmentKind;
@@ -177,7 +179,7 @@ export interface MapFilter {
   college: string | null;
   batch: string | null;
   semester: string | null;
-  currentOnly: boolean;
+  period: SemesterPeriod;
   q: string;
 }
 
@@ -185,10 +187,11 @@ export const MAP_PAGE_SIZES = [25, 50, 100, 200];
 
 const one = (v: unknown): string => (Array.isArray(v) ? one(v[0]) : typeof v === "string" ? v.trim() : "");
 
-/** The page's query string, checked. Unknown values fall back to the defaults (All, current semester only, page 1, 50 rows). */
+/** The page's query string, checked. Unknown values fall back to the defaults (All, running semesters, page 1, 50 rows). */
 export function parseMapQuery(query: Record<string, unknown>): { filter: MapFilter; page: number; pageSize: number } {
   const kind = one(query["kind"]);
   const status = one(query["status"]);
+  const period = one(query["period"]);
   const page = Math.max(1, Math.floor(Number(one(query["page"]))) || 1);
   const size = Number(one(query["pageSize"]));
   return {
@@ -198,7 +201,7 @@ export function parseMapQuery(query: Record<string, unknown>): { filter: MapFilt
       college: one(query["college"]) || null,
       batch: one(query["batch"]) || null,
       semester: one(query["semester"]) || null,
-      currentOnly: one(query["current"]) !== "0",
+      period: period === "ended" || period === "all" ? period : "running",
       q: one(query["q"]).toLowerCase(),
     },
     page,
@@ -235,7 +238,7 @@ const sorted = (xs: Iterable<string>) => [...new Set(xs)].sort((a, b) => a.local
 
 /** One page of rows for the filter, with the tab counts and dropdown choices. Row order is buildMappingRows' order. */
 export function pageMappingRows(all: MappingRow[], f: MapFilter, page: number, pageSize: number): MapPage {
-  const scoped = all.filter((r) => !f.currentOnly || r.current);
+  const scoped = all.filter((r) => f.period === "all" || (f.period === "running" ? r.current : !r.current));
   const place = scoped.filter((r) => eq(r.college, f.college) && eq(r.batch, f.batch) && eq(r.semester, f.semester) && textOk(r, f.q));
   const counts = {
     status: {

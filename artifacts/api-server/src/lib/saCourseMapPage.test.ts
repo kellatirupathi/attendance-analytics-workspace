@@ -7,7 +7,7 @@ const row = (over: Partial<MappingRow>): MappingRow => ({
   mainSaCount: 2, finalCount: 0, students: 100, lastSaDate: null, current: true, options: [], editable: true, ...over,
 });
 const F = (over: Partial<MapFilter> = {}): MapFilter => ({
-  kind: "all", status: "all", college: null, batch: null, semester: null, currentOnly: true, q: "", ...over,
+  kind: "all", status: "all", college: null, batch: null, semester: null, period: "running", q: "", ...over,
 });
 
 const rows: MappingRow[] = [
@@ -22,10 +22,10 @@ const rows: MappingRow[] = [
 test("parseMapQuery: defaults and bad values fall back", () => {
   const d = parseMapQuery({});
   assert.deepEqual(d, { filter: F(), page: 1, pageSize: 50 });
-  const x = parseMapQuery({ kind: "fsa", status: "mapped", college: " CDU ", current: "0", q: "Back", page: "3", pageSize: "100" });
-  assert.deepEqual(x, { filter: F({ kind: "fsa", status: "mapped", college: "CDU", currentOnly: false, q: "back" }), page: 3, pageSize: 100 });
-  const bad = parseMapQuery({ kind: "x", status: "y", page: "-2", pageSize: "7" });
-  assert.deepEqual([bad.filter.kind, bad.filter.status, bad.page, bad.pageSize], ["all", "all", 1, 50]);
+  const x = parseMapQuery({ kind: "fsa", status: "mapped", college: " CDU ", period: "all", q: "Back", page: "3", pageSize: "100" });
+  assert.deepEqual(x, { filter: F({ kind: "fsa", status: "mapped", college: "CDU", period: "all", q: "back" }), page: 3, pageSize: 100 });
+  const bad = parseMapQuery({ kind: "x", status: "y", period: "z", page: "-2", pageSize: "7" });
+  assert.deepEqual([bad.filter.kind, bad.filter.status, bad.filter.period, bad.page, bad.pageSize], ["all", "all", "running", 1, 50]);
 });
 
 test("SA / FSA separation: a course with both shows in both; neither only in All", () => {
@@ -56,8 +56,9 @@ test("college / batch / semester filters ignore case; dropdowns cascade", () => 
   assert.deepEqual(none.options.semesters, ["Semester 1", "Semester 3"]);
 });
 
-test("current semester off brings ended rows back; search matches course and report course", () => {
-  assert.equal(pageMappingRows(rows, F({ currentOnly: false }), 1, 50).total, 6);
+test("Semester Status: All brings ended rows back, Ended shows only them; search matches course and report course", () => {
+  assert.equal(pageMappingRows(rows, F({ period: "all" }), 1, 50).total, 6);
+  assert.deepEqual(pageMappingRows(rows, F({ period: "ended" }), 1, 50).rows.map((r) => r.saCourse), ["OLD"]);
   assert.deepEqual(pageMappingRows(rows, F({ q: "maths" }), 1, 50).rows.map((r) => r.saCourse), ["C"]);
 });
 

@@ -8,6 +8,7 @@ import {
   useSaveSaCourseMapping,
   type AssessmentKind,
   type MapStatusFilter,
+  type SemesterPeriod,
   type SaCourseMapRow,
 } from "@/hooks/useSaCourseMap";
 import { PageHeader } from "@/components/PageHeader";
@@ -15,7 +16,6 @@ import { TablePagination, TableShell } from "@/components/DataTable";
 import { SearchableSelect, campusSelectOptions } from "@/components/SearchableSelect";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
-import { Switch } from "@/components/ui/switch";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Button } from "@/components/ui/button";
@@ -30,6 +30,25 @@ const rowKey = (r: Pick<SaCourseMapRow, "college" | "batch" | "saCourse">) => `$
 const isToConfirm = (r: SaCourseMapRow) => r.status.trim().toLowerCase() === "to confirm";
 
 const HEAD = "h-11 px-3 text-[11px] font-semibold uppercase tracking-wider text-gray-600";
+
+/*
+ * On wide screens (lg+) the first four columns (College, Batch, Semester, Course Code) stay in place while the rest of
+ * the table scrolls sideways, so the row being mapped stays readable. Fixed widths give each column its left offset;
+ * sticky cells need an opaque background. On phones nothing is pinned (it would cover the screen).
+ */
+const PIN = [
+  "lg:sticky lg:left-0 w-44 min-w-44 max-w-44",
+  "lg:sticky lg:left-44 w-40 min-w-40 max-w-40",
+  "lg:sticky lg:left-84 w-28 min-w-28 max-w-28",
+  "lg:sticky lg:left-112 w-56 min-w-56 max-w-56 lg:border-r lg:border-gray-200 lg:shadow-[4px_0_6px_-4px_rgba(15,23,42,0.15)]",
+];
+const PIN_HEAD = "lg:z-20 bg-gray-50";
+
+const PERIODS: [SemesterPeriod, string][] = [
+  ["running", "Running"],
+  ["ended", "Ended"],
+  ["all", "All"],
+];
 
 const KIND_TABS: [AssessmentKind, string][] = [
   ["all", "All"],
@@ -63,7 +82,7 @@ export default function AdminSaCourseMap() {
   const [college, setCollege] = useState("");
   const [batch, setBatch] = useState("");
   const [semester, setSemester] = useState("");
-  const [currentOnly, setCurrentOnly] = useState(true);
+  const [period, setPeriod] = useState<SemesterPeriod>("running");
   const [search, setSearch] = useState("");
   const q = useDebounced(search);
   const [pageSize, setPageSize] = useState(50);
@@ -73,19 +92,19 @@ export default function AdminSaCourseMap() {
     chosenStatus ?? (summary.data ? (summary.data.toConfirm > 0 ? "to-confirm" : "all") : summary.isError ? "all" : null);
 
   // Any filter change goes back to page 1.
-  const viewKey = [kind, status, college, batch, semester, currentOnly, q, pageSize].join("|");
+  const viewKey = [kind, status, college, batch, semester, period, q, pageSize].join("|");
   const [pageState, setPageState] = useState({ key: viewKey, page: 1 });
   const page = pageState.key === viewKey ? pageState.page : 1;
   // Forget the old page once the filters change, so going back to earlier filters (Clear Filters) starts on page 1 too.
   useEffect(() => setPageState((s) => (s.key === viewKey ? s : { key: viewKey, page: 1 })), [viewKey]);
 
   const { data, isLoading, isFetching, isError, error } = useSaCourseMap(
-    { kind, status: status ?? "all", college, batch, semester, currentOnly, q, page, pageSize },
+    { kind, status: status ?? "all", college, batch, semester, period, q, page, pageSize },
     status !== null,
   );
   const rows = data?.rows ?? [];
   const options = data?.options ?? { colleges: [], batches: [], semesters: [] };
-  const filtered = Boolean(college || batch || semester || q.trim() || kind !== "all" || !currentOnly);
+  const filtered = Boolean(college || batch || semester || q.trim() || kind !== "all" || period !== "running");
 
   const pickCollege = (v: string) => {
     setCollege(v === ALL ? "" : v);
@@ -99,7 +118,7 @@ export default function AdminSaCourseMap() {
   const clearFilters = () => {
     setKind("all");
     pickCollege(ALL);
-    setCurrentOnly(true);
+    setPeriod("running");
     setSearch("");
   };
 
@@ -121,8 +140,8 @@ export default function AdminSaCourseMap() {
             onClick={() => {
               setKind(value);
               // Final Skill Assessments are held at the end of a semester, which then counts as ended: show every
-              // semester on that tab, and go back to the current semester on the others.
-              setCurrentOnly(value !== "fsa");
+              // semester on that tab, and running semesters on the others.
+              setPeriod(value === "fsa" ? "all" : "running");
             }}
             className={cn(
               "-mb-px min-h-11 whitespace-nowrap border-b-2 px-4 text-sm font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-500",
@@ -175,7 +194,25 @@ export default function AdminSaCourseMap() {
             </SelectContent>
           </Select>
         </FilterField>
-        <FilterField label="Status">
+        <FilterField label="Semester Status" htmlFor="sa-map-period">
+          <Select value={period} onValueChange={(v) => setPeriod(v as SemesterPeriod)}>
+            <SelectTrigger
+              id="sa-map-period"
+              className="h-9 w-full sm:w-36"
+              title="Running: the batch is in this semester now. Ended: the semester is over."
+            >
+              <SelectValue />
+            </SelectTrigger>
+            <SelectContent>
+              {PERIODS.map(([value, label]) => (
+                <SelectItem key={value} value={value}>
+                  {label}
+                </SelectItem>
+              ))}
+            </SelectContent>
+          </Select>
+        </FilterField>
+        <FilterField label="Mapping Status">
           <div role="group" aria-label="Status" className="inline-flex rounded-md border border-slate-200 bg-white p-0.5">
             {STATUS_TABS.map(([value, label]) => (
               <button
@@ -198,12 +235,6 @@ export default function AdminSaCourseMap() {
             ))}
           </div>
         </FilterField>
-        <div className="flex h-9 items-center gap-2">
-          <Switch id="sa-map-current" checked={currentOnly} onCheckedChange={setCurrentOnly} />
-          <Label htmlFor="sa-map-current" className="text-sm text-slate-700">
-            Current Semester Only
-          </Label>
-        </div>
         <div className="relative w-full sm:ml-auto sm:w-64">
           <Search className="pointer-events-none absolute left-2.5 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" aria-hidden />
           <Input
@@ -228,15 +259,15 @@ export default function AdminSaCourseMap() {
           <Table>
             <TableHeader>
               <TableRow className="border-b border-gray-200 bg-gray-50 hover:bg-gray-50">
-                <TableHead className={HEAD}>College</TableHead>
-                <TableHead className={HEAD}>Batch</TableHead>
-                <TableHead className={HEAD}>Semester</TableHead>
-                <TableHead className={HEAD}>Course Code (Data)</TableHead>
-                <TableHead className={HEAD}>Type</TableHead>
+                <TableHead className={cn(HEAD, PIN[0], PIN_HEAD)}>College</TableHead>
+                <TableHead className={cn(HEAD, PIN[1], PIN_HEAD)}>Batch</TableHead>
+                <TableHead className={cn(HEAD, PIN[2], PIN_HEAD)}>Semester</TableHead>
+                <TableHead className={cn(HEAD, PIN[3], PIN_HEAD)}>Course Code (Data)</TableHead>
+                <TableHead className={HEAD}>Assessment Type</TableHead>
                 <TableHead className={cn(HEAD, "text-right")}>Students</TableHead>
-                <TableHead className={cn(HEAD, "text-right")}>SA Rounds</TableHead>
-                <TableHead className={cn(HEAD, "text-right")}>FSA Held</TableHead>
-                <TableHead className={HEAD}>Last Held</TableHead>
+                <TableHead className={cn(HEAD, "text-right")} title="Skill Assessments held for this course (practice ones not counted)">Skill Assessments Held</TableHead>
+                <TableHead className={cn(HEAD, "text-right")} title="Final Skill Assessments held for this course">Final Skill Assessments Held</TableHead>
+                <TableHead className={HEAD}>Last Held On</TableHead>
                 <TableHead className={cn(HEAD, "min-w-[18rem]")}>Report Course</TableHead>
                 <TableHead className={HEAD}>Status</TableHead>
               </TableRow>
@@ -311,15 +342,15 @@ function TypeChips({ row }: { row: SaCourseMapRow }) {
   const fsa = (row.finalCount ?? 0) > 0;
   if (!sa && !fsa) return <span className="whitespace-nowrap text-xs text-slate-500">{row.finalCount == null ? "Not counted yet" : "—"}</span>;
   return (
-    <div className="flex gap-1">
+    <div className="flex flex-col items-start gap-1">
       {sa && (
-        <span className="rounded-full border border-sky-200 bg-sky-50 px-2 py-0.5 text-xs font-medium text-sky-800" title="Skill Assessment">
-          SA
+        <span className="whitespace-nowrap rounded-full border border-sky-200 bg-sky-50 px-2 py-0.5 text-xs font-medium text-sky-800">
+          Skill Assessment
         </span>
       )}
       {fsa && (
-        <span className="rounded-full border border-violet-200 bg-violet-50 px-2 py-0.5 text-xs font-medium text-violet-800" title="Final Skill Assessment">
-          FSA
+        <span className="whitespace-nowrap rounded-full border border-violet-200 bg-violet-50 px-2 py-0.5 text-xs font-medium text-violet-800">
+          Final Skill Assessment
         </span>
       )}
     </div>
@@ -336,6 +367,9 @@ function MappingTableRow({ row }: { row: SaCourseMapRow }) {
   const options = row.reportCourse && !row.options.includes(row.reportCourse) ? [row.reportCourse, ...row.options] : row.options;
   const canEdit = row.editable && row.options.length > 0;
   const changed = draft !== saved;
+  const pending = isToConfirm(row) && row.current;
+  // Pinned cells cover the rows scrolling under them, so they carry the row's background themselves.
+  const pin = cn("lg:z-10", pending ? "bg-amber-50" : "bg-white group-hover:bg-gray-50");
 
   const onSave = () => {
     save.mutate(
@@ -349,11 +383,11 @@ function MappingTableRow({ row }: { row: SaCourseMapRow }) {
   };
 
   return (
-    <TableRow className={cn("border-b border-gray-200 hover:bg-gray-50", isToConfirm(row) && row.current && "bg-amber-50/60")}>
-      <TableCell className="py-3 font-medium text-gray-900">{row.college}</TableCell>
-      <TableCell className="text-sm text-gray-700">{row.batch}</TableCell>
-      <TableCell className="whitespace-nowrap text-sm text-gray-700">{row.semester}</TableCell>
-      <TableCell className="font-mono text-xs text-gray-700">{row.saCourse}</TableCell>
+    <TableRow className={cn("group border-b border-gray-200", pending ? "bg-amber-50" : "bg-white hover:bg-gray-50")}>
+      <TableCell className={cn(pin, PIN[0], "py-3 font-medium text-gray-900")}>{row.college}</TableCell>
+      <TableCell className={cn(pin, PIN[1], "text-sm text-gray-700")}>{row.batch}</TableCell>
+      <TableCell className={cn(pin, PIN[2], "whitespace-nowrap text-sm text-gray-700")}>{row.semester}</TableCell>
+      <TableCell className={cn(pin, PIN[3], "break-all font-mono text-xs text-gray-700")}>{row.saCourse}</TableCell>
       <TableCell>
         <TypeChips row={row} />
       </TableCell>

@@ -33,6 +33,7 @@ async function json<T>(res: Response): Promise<T> {
 
 export type AssessmentKind = "all" | "sa" | "fsa";
 export type MapStatusFilter = "to-confirm" | "mapped" | "all";
+export type SemesterPeriod = "running" | "ended" | "all";
 
 export interface SaCourseMapQuery {
   kind: AssessmentKind;
@@ -40,7 +41,7 @@ export interface SaCourseMapQuery {
   college: string;
   batch: string;
   semester: string;
-  currentOnly: boolean;
+  period: SemesterPeriod;
   q: string;
   page: number;
   pageSize: number;
@@ -59,7 +60,7 @@ export interface SaCourseMapPage {
 }
 
 export function saCourseMapParams(q: SaCourseMapQuery): string {
-  const p = new URLSearchParams({ kind: q.kind, status: q.status, current: q.currentOnly ? "1" : "0", page: String(q.page), pageSize: String(q.pageSize) });
+  const p = new URLSearchParams({ kind: q.kind, status: q.status, period: q.period, page: String(q.page), pageSize: String(q.pageSize) });
   if (q.college) p.set("college", q.college);
   if (q.batch) p.set("batch", q.batch);
   if (q.semester) p.set("semester", q.semester);
