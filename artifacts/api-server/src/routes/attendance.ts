@@ -24,9 +24,9 @@ import { QUIZ_COOKIE_NAME, quizDoneFor } from "../lib/spiQuiz.js";
 import { quizFinished } from "../lib/quizTracking.js";
 import { buildStudentReport } from "../lib/spiScorecard.js";
 import { getCachedPlacement, getCachedReport, getHistoryReport, getHistoryReportFor, getReportSemesters, saveReport } from "../lib/spiReportSync.js";
-import { getFinalSpi } from "../lib/finalSpiStore.js";
+import { getFinalSpi, getPublishedFinalSemesters } from "../lib/finalSpiStore.js";
 import { collegeHasSkillAssessments, getSkillAssessmentMap } from "../lib/skillAssessmentMap.js";
-import { readSemesterParam, reportSemesterMenu, reportSemesterTitle } from "../lib/reportSemesters.js";
+import { defaultReportSemester, readSemesterParam, reportSemesterMenu, reportSemesterTitle } from "../lib/reportSemesters.js";
 import { savedReportEnded } from "../lib/reportEnded.js";
 import {
   getStudentOverview,
@@ -422,8 +422,10 @@ router.get(
       // (?semester=Semester 3); an unknown title keeps the default report. Only SPI-tracked semesters are offered.
       // The menu is worked out from the default report, so it is the same whichever semester is open.
       const menu = reportSemesterMenu(await getReportSemesters(student), data, (data as { semesterStatus?: unknown }).semesterStatus === "ended");
-      const asked = readSemesterParam(req.query["semester"]);
-      if (asked && asked !== reportSemesterTitle(data) && menu.some((s) => s.semester === asked)) {
+      // With no semester in the link: the newest semester with a published Final SPI, else the current report.
+      const current = reportSemesterTitle(data);
+      const asked = readSemesterParam(req.query["semester"]) ?? defaultReportSemester(menu, current, await getPublishedFinalSemesters(student));
+      if (asked && asked !== current && menu.some((s) => s.semester === asked)) {
         const pick = await getHistoryReportFor(student, asked);
         if (pick) data = { ...pick.report, semester: pick.semester, ...(savedReportEnded(pick.report as { semesterEnd?: unknown }) ? { semesterStatus: "ended" as const } : {}) };
       }

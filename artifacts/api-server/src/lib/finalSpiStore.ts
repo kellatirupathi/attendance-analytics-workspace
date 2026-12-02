@@ -373,6 +373,29 @@ export async function runResults(
  * A student's Final SPI for one semester: from the newest published version; null when none.
  * Never fails the report: an error or missing table gives null.
  */
+/** Semesters with a published Final SPI for this student (any version). Cached under spiFinal:, which a publish clears. */
+export async function getPublishedFinalSemesters(studentKey: string): Promise<string[]> {
+  const key = `spiFinal:semesters:${studentKey}`;
+  const hit = cacheGet<{ v: string[] }>(key);
+  if (hit) return hit.v;
+  try {
+    const { rows: exists } = await pool.query<{ ok: boolean }>("SELECT to_regclass('spi_final_results') IS NOT NULL AS ok");
+    let v: string[] = [];
+    if (exists[0]?.ok) {
+      const { rows } = await pool.query<{ semester: string }>(
+        "SELECT DISTINCT TRIM(semester) AS semester FROM spi_final_results WHERE student_id = $1",
+        [studentKey],
+      );
+      v = rows.map((r) => r.semester);
+    }
+    cacheSet(key, { v }, 10 * 60 * 1000);
+    return v;
+  } catch (err) {
+    logger.error({ err }, "Reading spi_final_results semesters failed");
+    return [];
+  }
+}
+
 export async function getFinalSpi(studentKey: string, semester: string): Promise<FinalSpiResult | null> {
   const key = `spiFinal:${studentKey}:${semester}`;
   const hit = cacheGet<{ v: FinalSpiResult | null }>(key);

@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
-import { test } from "node:test";
-import { readSemesterParam, reportSemesterMenu, reportSemesterTitle, sortReportSemesters, type ReportSemester } from "./reportSemesters.js";
+import { defaultReportSemester, test } from "node:test";
+import { defaultReportSemester, readSemesterParam, reportSemesterMenu, reportSemesterTitle, sortReportSemesters, type ReportSemester } from "./reportSemesters.js";
 
 const s3: ReportSemester = { semester: "Semester 3", start: "2026-06-11", end: "2026-11-07", ended: true };
 const s4: ReportSemester = { semester: "Semester 4", start: "2026-11-16", end: "2027-03-27", ended: false };
@@ -51,4 +51,23 @@ test("menu leaves out a saved semester that has not ended and is not the current
   assert.deepEqual(reportSemesterMenu([s3, s4, wrong], { semesterTitle: "Semester 4" }, false).map((s) => s.semester), ["Semester 4", "Semester 3"]);
   // A student whose current report is itself ended (batch between semesters) keeps it.
   assert.deepEqual(reportSemesterMenu([s3], { semester: "Semester 3", semesterStatus: "ended" }, true).map((s) => s.semester), ["Semester 3"]);
+});
+
+test("default semester: newest with a published Final SPI, else the current report", () => {
+  const menu = [
+    { semester: "Semester 4", start: "2026-11-16", end: "2027-03-27", ended: false },
+    { semester: "Semester 3", start: "2026-07-01", end: "2026-11-15", ended: true },
+    { semester: "Semester 2", start: "2026-01-05", end: "2026-05-30", ended: true },
+  ];
+  // CDU Batch-1: Semester 4 running, Semester 3 Final SPI published → Semester 3 opens.
+  assert.equal(defaultReportSemester(menu, "Semester 4", ["Semester 3"]), "Semester 3");
+  // Two published: the newer wins (input order and spaces don't matter).
+  assert.equal(defaultReportSemester(menu, "Semester 4", [" Semester 2 ", "Semester 3"]), "Semester 3");
+  // Current semester published later: it opens.
+  assert.equal(defaultReportSemester(menu, "Semester 4", ["Semester 3", "Semester 4"]), "Semester 4");
+  // Nothing published, or published for a semester not in the menu: the current report.
+  assert.equal(defaultReportSemester(menu, "Semester 4", []), "Semester 4");
+  assert.equal(defaultReportSemester(menu, "Semester 4", ["Semester 9"]), "Semester 4");
+  // Menu order does not matter (sorted newest first inside).
+  assert.equal(defaultReportSemester([...menu].reverse(), "Semester 4", ["Semester 2", "Semester 3"]), "Semester 3");
 });

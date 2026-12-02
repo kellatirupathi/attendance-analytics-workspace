@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState, type ReactNode } from "react";
+import * as SelectPrimitive from "@radix-ui/react-select";
 import { RaiseQueryForm } from "@/components/RaiseQueryForm";
 import { FEATURES } from "@/lib/featureFlags";
 import { AttendanceInfo } from "@/components/AttendanceInfo";
@@ -173,6 +174,62 @@ function shortDate(iso: string | null | undefined): string | null {
   return Number.isNaN(d.getTime()) ? null : d.toLocaleDateString("en-GB", { day: "numeric", month: "short", year: "numeric", timeZone: "UTC" });
 }
 
+const STATUS_CHIP = "whitespace-nowrap rounded-full px-2 py-0.5 text-[11px] font-semibold";
+const statusChip = (ended: boolean) => `${STATUS_CHIP} ${ended ? "bg-[#EEF1F5] text-[#475569]" : "bg-[#E6F7EC] text-[#15803D]"}`;
+
+/**
+ * The Semester menu in the report's colours (Radix Select: keyboard, screen readers, closes on Escape / outside click).
+ * Each option: the semester, its dates and a status tag; the open one is ticked.
+ */
+function SemesterPicker({ title, choices, disabled, onPick }: { title: string; choices: { semester: string; start: string | null; end: string | null; ended: boolean }[]; disabled?: boolean; onPick: (semester: string) => void }) {
+  return (
+    <SelectPrimitive.Root value={title} onValueChange={(v) => v !== title && onPick(v)} disabled={disabled}>
+      <SelectPrimitive.Trigger
+        aria-label="Semester"
+        className="group inline-flex min-h-11 items-center gap-2 rounded-lg border border-[#CBD7EA] bg-white py-1 pl-3 pr-2.5 text-[13px] font-bold text-[#0B1F4D] transition-colors hover:border-[#2563EB] hover:bg-[#F5F8FF] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#2563EB] disabled:cursor-wait disabled:opacity-70 data-[state=open]:border-[#2563EB] data-[state=open]:bg-[#EAF1FF] sm:min-h-9"
+      >
+        <SelectPrimitive.Value />
+        <SelectPrimitive.Icon asChild>
+          <svg aria-hidden="true" viewBox="0 0 24 24" className="h-4 w-4 text-[#2563EB] transition-transform duration-150 group-data-[state=open]:rotate-180 motion-reduce:transition-none" fill="none" stroke="currentColor" strokeWidth={2.25} strokeLinecap="round" strokeLinejoin="round"><path d="M6 9l6 6 6-6" /></svg>
+        </SelectPrimitive.Icon>
+      </SelectPrimitive.Trigger>
+      <SelectPrimitive.Portal>
+        <SelectPrimitive.Content
+          position="popper"
+          side="bottom"
+          align="end"
+          sideOffset={6}
+          className="z-50 min-w-[var(--radix-select-trigger-width)] overflow-hidden rounded-xl border border-[#DCE6FB] bg-white p-1.5 shadow-[0_12px_32px_rgba(11,31,77,0.16)]"
+        >
+          <SelectPrimitive.Viewport className="grid gap-0.5">
+            {choices.map((c) => {
+              const dates = [shortDate(c.start), shortDate(c.end)].filter(Boolean).join(" – ");
+              return (
+                <SelectPrimitive.Item
+                  key={c.semester}
+                  value={c.semester}
+                  className="relative grid min-h-11 cursor-pointer select-none grid-cols-[18px_minmax(0,1fr)_auto] items-center gap-x-2 rounded-lg py-2 pl-2 pr-2.5 text-left outline-none data-[highlighted]:bg-[#EAF1FF] data-[state=checked]:bg-[#F5F8FF]"
+                >
+                  <span className="text-[#2563EB]">
+                    <SelectPrimitive.ItemIndicator>
+                      <svg aria-hidden="true" viewBox="0 0 24 24" className="h-4 w-4" fill="none" stroke="currentColor" strokeWidth={2.5} strokeLinecap="round" strokeLinejoin="round"><path d="M5 12.5l4.5 4.5L19 7.5" /></svg>
+                    </SelectPrimitive.ItemIndicator>
+                  </span>
+                  <span className="grid">
+                    <span className="text-[13px] font-bold text-[#0B1F4D]"><SelectPrimitive.ItemText>{c.semester}</SelectPrimitive.ItemText></span>
+                    {dates && <span className="text-[11.5px] font-medium text-[#6B7280]">{dates}</span>}
+                  </span>
+                  <span className={statusChip(c.ended)}>{c.ended ? "Ended" : "In Progress"}</span>
+                </SelectPrimitive.Item>
+              );
+            })}
+          </SelectPrimitive.Viewport>
+        </SelectPrimitive.Content>
+      </SelectPrimitive.Portal>
+    </SelectPrimitive.Root>
+  );
+}
+
 /**
  * The semester the report is for: name, a status tag (words, not colour alone) and the dates. Text colours
  * are dark enough for 4.5:1 on their tag backgrounds. Nothing is shown until the report carries a semester.
@@ -190,27 +247,12 @@ function SemesterBadge({ data, onSemester, updating }: { data: StudentScorecard;
     <div className="flex flex-col items-end gap-0.5 rounded-[10px] border border-[#CBD7EA] bg-white px-3 py-1.5 text-right" aria-busy={updating}>
       <p className="flex items-center gap-2 text-[12.5px] font-bold text-[#0B1F4D]">
         {choices ? (
-          <label className="relative inline-flex items-center">
-            <span className="sr-only">Semester</span>
-            <select
-              value={title}
-              disabled={updating}
-              onChange={(e) => onSemester!(e.target.value)}
-              className="min-h-11 cursor-pointer appearance-none rounded-lg border border-[#CBD7EA] bg-white py-1 pl-3 pr-8 text-[13px] font-bold text-[#0B1F4D] hover:border-[#2563EB] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#2563EB] disabled:cursor-wait disabled:opacity-70 sm:min-h-9"
-            >
-              {choices.map((c) => (
-                <option key={c.semester} value={c.semester}>
-                  {c.semester}{c.ended ? " (ended)" : ""}
-                </option>
-              ))}
-            </select>
-            <svg aria-hidden="true" viewBox="0 0 24 24" className="pointer-events-none absolute right-2.5 h-4 w-4 text-[#6B7280]" fill="none" stroke="currentColor" strokeWidth={2} strokeLinecap="round" strokeLinejoin="round"><path d="M6 9l6 6 6-6" /></svg>
-          </label>
+          <SemesterPicker title={title} choices={choices} disabled={updating} onPick={onSemester!} />
         ) : (
           title
         )}
-        <span className={`whitespace-nowrap rounded-full px-2 py-0.5 text-[11px] font-semibold ${ended ? "bg-[#EEF1F5] text-[#475569]" : "bg-[#E6F7EC] text-[#15803D]"}`}>
-          {ended ? "Ended" : "In progress"}
+        <span className={statusChip(ended)}>
+          {ended ? "Ended" : "In Progress"}
         </span>
       </p>
       {dates && <p className="text-[12px] font-medium text-[#6B7280]">{dates}</p>}
@@ -387,7 +429,7 @@ function AttendanceCard({ attendance }: { attendance: StudentScorecard["attendan
         {tier && <Tag tone={tier.tone}>{tier.label}</Tag>}
       </p>
       <p className="mt-1.5 text-xs tabular-nums text-[#6B7280]">
-        {attendance.held > 0 ? `${attendance.present} / ${attendance.held} sessions` : "No sessions yet"}
+        {attendance.held > 0 ? `${attendance.present} / ${attendance.held} Sessions` : "No Sessions Yet"}
       </p>
       <p className="mt-4 flex items-center gap-[7px] rounded-lg bg-[#EAF1FF] px-2.5 py-1.5 text-[11.5px] text-[#0B1F4D]">
         <span className="min-w-0 flex-1">{ATTENDANCE_LABEL}</span>
@@ -413,9 +455,9 @@ function NeedsAttentionCard({ data, onOpen }: { data: StudentScorecard; onOpen: 
   const noQuizzes = data.courses.filter((c) => !c.classroom && !c.module && !c.skillAssessment).length;
   const onTrack = data.courses.length - attention - noQuizzes;
   const segments = [
-    { label: "Needs attention", n: attention, color: "#F59E0B" },
-    { label: "On track", n: onTrack, color: "#22C55E" },
-    { label: "No scores yet", n: noQuizzes, color: "#CBD5E1" },
+    { label: "Needs Attention", n: attention, color: "#F59E0B" },
+    { label: "On Track", n: onTrack, color: "#22C55E" },
+    { label: "No Scores Yet", n: noQuizzes, color: "#CBD5E1" },
   ];
   // A semester that has just started has no scores: say so in grey, not a green "None".
   const fresh = isNewSemester(data);
@@ -423,9 +465,9 @@ function NeedsAttentionCard({ data, onOpen }: { data: StudentScorecard; onOpen: 
     <Card className={fresh ? "" : attention ? "!border-[#F8DFB0] bg-gradient-to-b from-[#FFFBF2] to-[#FFF4DE]" : "!border-[#BBF7D0] !bg-[#F0FDF4]"}>
       <CardTitle icon={ICONS.gauge} color={fresh ? "#6B7280" : attention ? "#D97706" : "#16A34A"}>Needs Attention</CardTitle>
       <p className={`mt-3 text-[34px] font-extrabold leading-none tabular-nums ${fresh ? "text-[#64748B]" : attention ? "text-[#D97706]" : "text-[#16A34A]"}`}>
-        {fresh ? "No scores yet" : attention ? `${attention} of ${data.courses.length} ${data.courses.length === 1 ? "course" : "courses"}` : "None"}
+        {fresh ? "No Scores Yet" : attention ? `${attention} of ${data.courses.length} ${data.courses.length === 1 ? "Course" : "Courses"}` : "None"}
       </p>
-      {!fresh && <p className="mt-1.5 text-xs text-[#6B7280]">{attention ? "quizzes pending or average below 50%" : "All quizzes attempted, averages 50% or more"}</p>}
+      {!fresh && <p className="mt-1.5 text-xs text-[#6B7280]">{attention ? "Quizzes pending or average below 50%" : "All quizzes attempted, averages 50% or more"}</p>}
       {data.courses.length > 0 && (
         <>
           <div className="mt-4 flex h-3 gap-[3px] overflow-hidden rounded-full">
@@ -492,12 +534,12 @@ function NeedsAttentionDialog({ data, onClose }: { data: StudentScorecard; onClo
     );
   const toDo = (c: ScorecardCourse) => {
     const pending = [
-      c.classroom && c.classroom.total > c.classroom.attempted ? `${c.classroom.total - c.classroom.attempted} classroom` : null,
-      c.module && c.module.total > c.module.attempted ? `${c.module.total - c.module.attempted} module` : null,
+      c.classroom && c.classroom.total > c.classroom.attempted ? `${c.classroom.total - c.classroom.attempted} Classroom` : null,
+      c.module && c.module.total > c.module.attempted ? `${c.module.total - c.module.attempted} Module` : null,
     ].filter(Boolean);
     const skillPending = c.skillAssessment && c.skillAssessment.total > c.skillAssessment.attempted ? c.skillAssessment.total - c.skillAssessment.attempted : 0;
     const parts = [
-      pending.length ? `Attempt ${pending.join(" + ")} pending quizzes` : null,
+      pending.length ? `Attempt pending quizzes: ${pending.join(" + ")}` : null,
       skillPending ? `${skillPending} Skill Assessment${skillPending === 1 ? "" : "s"} pending` : null,
     ].filter(Boolean);
     return parts.length ? parts.join(". ") : "Improve your quiz scores";
@@ -508,7 +550,7 @@ function NeedsAttentionDialog({ data, onClose }: { data: StudentScorecard; onClo
         <div className="flex items-center gap-3 border-b border-[#F8DFB0] bg-gradient-to-b from-[#FFFBF2] to-[#FFF4DE] px-[22px] py-[18px]">
           <span className="text-[#D97706]"><Icon d={ICONS.gauge} className="!h-[26px] !w-[26px]" /></span>
           <div>
-            <h2 className="text-lg font-bold text-[#0B1F4D]">Needs attention · {plural(courses.length, "course", "courses")}</h2>
+            <h2 className="text-lg font-bold text-[#0B1F4D]">Needs Attention · {plural(courses.length, "Course", "Courses")}</h2>
             <p className="mt-0.5 text-xs text-[#6B7280]">There is still time: every quiz you attempt from now lifts your average</p>
           </div>
           <CloseButton onClose={onClose} />
@@ -568,13 +610,13 @@ function CurrentStatus({ data }: { data: StudentScorecard }) {
   const e = data.eligibility;
   // How many courses the % covers, so 100% in the one course that held a Skill Assessment is not read as all courses.
   const total = data.courses.length;
-  const coursesWith = (has: (c: StudentScorecard["courses"][number]) => boolean) => `${data.courses.filter(has).length} of ${total} courses`;
+  const coursesWith = (has: (c: StudentScorecard["courses"][number]) => boolean) => `${data.courses.filter(has).length} of ${total} Courses`;
   const rows: StatusRow[] = [
-    { kind: "rule", name: "Attendance", need: "80% per course", state: e.attendance, value: data.attendance.coursesBelow > 0 ? `${data.attendance.coursesBelow} courses below` : e.attendance === "met" ? "Met" : "—" },
+    { kind: "rule", name: "Attendance", need: "80% per Course", state: e.attendance, value: data.attendance.coursesBelow > 0 ? `${plural(data.attendance.coursesBelow, "Course", "Courses")} Below` : e.attendance === "met" ? "Met" : "—" },
     { kind: "progress", name: "Classroom Quizzes", pct: completedPct(e.classroom), empty: "—", courses: coursesWith((c) => c.classroom != null) },
     { kind: "progress", name: "Module Quizzes", pct: completedPct(e.module), empty: "—", courses: coursesWith((c) => c.module != null) },
     { kind: "progress", name: "Skill Assessments", pct: completedPct(e.skillAssessment), empty: isNewSemester(data) && data.skillAssessmentsAtCollege ? "—" : "Unavailable", courses: coursesWith((c) => c.skillAssessment != null) },
-    { kind: "rule", name: "Final Skill Assessment", need: "mandatory", state: e.finalAssessment, value: e.finalAssessment === "not_available" ? "Upcoming" : e.finalAssessment === "met" ? "Met" : "Not met" },
+    { kind: "rule", name: "Final Skill Assessment", need: "Mandatory", state: e.finalAssessment, value: e.finalAssessment === "not_available" ? "Upcoming" : e.finalAssessment === "met" ? "Met" : "Not Met" },
   ];
   return (
     <Card>
@@ -611,7 +653,7 @@ function CurrentStatus({ data }: { data: StudentScorecard }) {
                   <i className="block h-full rounded-full bg-[#2563EB]" style={{ width: `${row.pct}%` }} />
                 </i>
               )}
-              {row.pct != null && <span className="text-[11px] text-[#6B7280]">in {row.courses}</span>}
+              {row.pct != null && <span className="text-[11px] text-[#6B7280]">In {row.courses}</span>}
             </li>
           ),
         )}
@@ -656,7 +698,7 @@ function CourseTable({ data, onOpenGuide }: { data: StudentScorecard; onOpenGuid
           <thead>
             <tr>
               <th colSpan={3} className="bg-[#DCE6FB]" />
-              <th colSpan={4} className={`bg-[#DCE6FB] px-2.5 py-2 text-xs font-bold text-[#0B1F4D] ${sep}`}>Assessments (weight in SPI)</th>
+              <th colSpan={4} className={`bg-[#DCE6FB] px-2.5 py-2 text-xs font-bold text-[#0B1F4D] ${sep}`}>Assessments (Weight in SPI)</th>
               <th className={`bg-[#DCE6FB] ${sep}`} />
             </tr>
             <tr>
@@ -669,7 +711,7 @@ function CourseTable({ data, onOpenGuide }: { data: StudentScorecard; onOpenGuid
               <th className={th}>Module Quizzes<span className={sub}>15%</span></th>
               <th className={th}>Skill Assessments<span className={sub}>25%</span></th>
               <th className={th}>Final Skill Assessment<span className={sub}>50%</span></th>
-              <th className={`${th} ${sep}`}>Course Weight<span className={sub}>credits</span></th>
+              <th className={`${th} ${sep}`}>Credits</th>
             </tr>
           </thead>
           <tbody>
@@ -712,7 +754,7 @@ function CourseTable({ data, onOpenGuide }: { data: StudentScorecard; onOpenGuid
         className="mt-3.5 inline-flex items-center gap-1.5 text-[13px] font-semibold text-[#2563EB] underline underline-offset-[3px]"
       >
         <Icon d={ICONS.info} className="!h-4 !w-4" />
-        How SPI Score works
+        How SPI Score Works
       </button>
     </Card>
   );
@@ -743,7 +785,7 @@ const LEVEL_ROWS: [string, string, number, string, Tone][] = [
 const ELIGIBILITY_RULES: [string, string][] = [
   ["Attendance", "Minimum 80% per course (Recovery Mode if missed)"],
   ["Final Skill Assessment", "Mandatory participation"],
-  ["Assessment honesty", "No malpractice cases"],
+  ["Assessment Honesty", "No malpractice cases"],
 ];
 
 const ATTENDANCE_ROWS: [string, Tone, string][] = [
@@ -821,12 +863,12 @@ function GuideSectionBody({ id, data }: { id: GuideSection; data: StudentScoreca
       return (
         <>
           <div className="grid gap-2 tabular-nums">
-            <div className={box}><span className={label}>Step 1 · Skill Track Score (per course)</span>CQ × 10% + MQ × 15% + SA × 25% + FSA × 50%</div>
-            <div className={box}><span className={label}>Step 2 · SPI</span>Σ (Level Points × Course Weight) ÷ Σ Course Weights</div>
+            <div className={box}><span className={label}>Step 1 · Skill Track Score (Per Course)</span>CQ × 10% + MQ × 15% + SA × 25% + FSA × 50%</div>
+            <div className={box}><span className={label}>Step 2 · SPI</span>Σ (Points × Credits) ÷ Σ Credits</div>
             <div className="rounded-[10px] bg-[#2563EB] px-3 py-2.5 text-center text-[17px] font-bold text-white">
               {spiReady(data)
                 ? `Your SPI = ${data.totalWeightedPoints} ÷ ${data.totalWeight} = ${data.spi!.toFixed(2)} / 10`
-                : "Your SPI: calculated once all assessment types are complete"}
+                : "Your SPI: Calculated once all assessment types are complete"}
             </div>
           </div>
           <p className="mt-3 text-[12.5px]">Quiz scores count quizzes held so far; a missed quiz counts as 0.</p>
@@ -896,8 +938,8 @@ function SpiGuide({ data, onClose }: { data: StudentScorecard; onClose: () => vo
         <div className="flex items-center gap-3 border-b border-[#E6ECF5] px-[22px] py-[18px]">
           <span className="text-[#2563EB]"><Icon d={ICONS.doc} className="!h-6 !w-6" /></span>
           <div>
-            <h2 className="text-lg font-bold text-[#0B1F4D]">How SPI Score works</h2>
-            <p className="mt-0.5 text-xs text-[#6B7280]">NIAT-SPI Student Edition</p>
+            <h2 className="text-lg font-bold text-[#0B1F4D]">How SPI Score Works</h2>
+            <p className="mt-0.5 text-xs text-[#6B7280]">NIAT – SPI Student Edition</p>
           </div>
           <CloseButton onClose={onClose} />
         </div>
@@ -969,8 +1011,8 @@ function LevelBar({ fs }: { fs: FinalSpiData }) {
   const total = levels.reduce((a, [, n]) => a + n, 0);
   if (total === 0) return null;
   return (
-    <div className="grid min-w-0 gap-2.5 lg:max-w-[460px]">
-      <span className="text-[13px] text-[#6B7280]">{plural(total, "course", "courses")} by level</span>
+    <div className="grid min-w-0 gap-2.5">
+      <span className="text-[13px] text-[#6B7280]">Courses by Level · {total}</span>
       <div className="flex h-6 gap-0.5 overflow-hidden rounded-[9px]" role="img" aria-label={levels.map(([l, n]) => `${l} ${plural(n, "course", "courses")}`).join(", ")}>
         {levels.map(([l, n]) => (
           <div key={l} style={{ flexGrow: n }} className={`grid min-w-[44px] basis-0 place-items-center whitespace-nowrap text-xs font-bold ${LEVEL_TONE[l]}`}>
@@ -990,9 +1032,9 @@ function LevelBar({ fs }: { fs: FinalSpiData }) {
   );
 }
 
-/** Hero layout shared by both cards: tinted panel (main value + status) on the left, level bar on the right. */
-const HERO_GRID = "grid items-center gap-6 lg:grid-cols-[minmax(300px,420px)_minmax(0,1fr)] lg:gap-9";
-const HERO_PANEL = "grid items-center justify-items-center gap-4 rounded-[14px] border px-5 py-4 text-center sm:grid-cols-[210px_auto] sm:justify-items-start sm:gap-6 sm:text-left";
+/** Hero layout: panel and level bar share the card 50 / 50 from lg up (no empty side, bar never stretched); stacked below. */
+const HERO_GRID = "grid items-center gap-6 lg:grid-cols-[minmax(0,1fr)_minmax(0,1fr)] lg:gap-9";
+const HERO_PANEL = "grid items-center justify-items-center gap-4 rounded-[14px] border px-5 py-4 text-center sm:grid-cols-[210px_auto] sm:justify-center sm:justify-items-start sm:gap-6 sm:text-left lg:min-h-[150px]";
 const HERO_LABEL = "text-[11.5px] font-bold uppercase tracking-[0.06em]";
 
 function FinalSpiCard({ fs }: { fs: FinalSpiData }) {
@@ -1010,7 +1052,7 @@ function FinalSpiCard({ fs }: { fs: FinalSpiData }) {
             <div className="grid justify-items-center gap-2.5 sm:justify-items-start">
               <p className={`${HERO_LABEL} text-[#1E40AF]`}>SPI</p>
               {fs.skillDebt.length === 0 && <Tag tone="green" className="!px-3 !py-1 !text-[13px]">No Skill Debt</Tag>}
-              <p className="text-[13px] text-[#6B7280]">{fs.totalWeightedPoints} ÷ {fs.totalWeight} credits</p>
+              <p className="text-[13px] text-[#6B7280]">{fs.totalWeightedPoints} ÷ {fs.totalWeight} Credits</p>
             </div>
           </div>
           <LevelBar fs={fs} />
@@ -1024,7 +1066,7 @@ function FinalSpiCard({ fs }: { fs: FinalSpiData }) {
       <div className="mx-auto max-w-[280px]">
         <CardTitle icon={ICONS.chart}>Your SPI Score</CardTitle>
         <Gauge value={null}>
-          <p className="text-[28px] font-extrabold text-[#B45309]">{fs.status === "no_fsa" ? "Not available" : "On hold"}</p>
+          <p className="text-[28px] font-extrabold text-[#B45309]">{fs.status === "no_fsa" ? "Not Available" : "On Hold"}</p>
         </Gauge>
         <p className="mt-2 text-center text-xs text-[#6B7280]">
           {fs.status === "no_fsa" ? "No Final Skill Assessment written" : "Clear your Skill Debt to get your SPI"}
@@ -1035,7 +1077,8 @@ function FinalSpiCard({ fs }: { fs: FinalSpiData }) {
 }
 
 /** Score ranges of the levels (policy §3.2), for the level bar's legend. */
-const LEVEL_RANGE: Record<FinalLevel, string> = { "A+": "90+", A: "80–89", B: "70–79", C: "60–69", D: "50–59", F: "below 50", Ab: "absent" };
+/** Same ranges as the "How SPI Score works" table (LEVEL_ROWS), without the spaces around the dash. */
+const LEVEL_RANGE = Object.fromEntries(LEVEL_ROWS.map(([level, range]) => [level, range.replace(" – ", "–")])) as Record<FinalLevel, string>;
 
 /** Skill Debt, shown in place of the SPI card: same hero shape, in red. Course names stay in View Details and the table. */
 function SkillDebtCard({ fs, onOpen }: { fs: FinalSpiData; onOpen: () => void }) {
@@ -1050,7 +1093,7 @@ function SkillDebtCard({ fs, onOpen }: { fs: FinalSpiData; onOpen: () => void })
         <div className={`${HERO_PANEL} border-[#FECDD3] bg-[#FFF1F2]`} data-hero="debt">
           <div className="grid justify-items-center">
             <p className="text-[64px] font-extrabold leading-none tabular-nums text-[#BE123C]">{n}</p>
-            <p className="mt-1.5 text-[15px] font-semibold text-[#9F1239]">{n === 1 ? "course in Skill Debt" : "courses in Skill Debt"}</p>
+            <p className="mt-1.5 text-[15px] font-semibold text-[#9F1239]">{n === 1 ? "Course in Skill Debt" : "Courses in Skill Debt"}</p>
           </div>
           <div className="grid justify-items-center gap-2.5 sm:justify-items-start">
             <button
@@ -1153,10 +1196,10 @@ function FinalCourseTable({ fs, onOpenGuide }: { fs: FinalSpiData; onOpenGuide: 
               <th className={th}>#</th>
               <th className={`${th} !text-left`}>Course</th>
               <th className={`${th} ${sep}`}>{full ? "FSA" : "Score"}</th>
-              {full && <th className={th}>Course score</th>}
+              {full && <th className={th}>Course Score</th>}
               <th className={`${th} ${sep}`}>Level</th>
               <th className={th}>Points</th>
-              <th className={th}>Course Weight<span className={sub}>credits</span></th>
+              <th className={th}>Credits</th>
               {showCalc && <th className={th}>Points × Credits</th>}
             </tr>
           </thead>
@@ -1192,11 +1235,11 @@ function FinalCourseTable({ fs, onOpenGuide }: { fs: FinalSpiData; onOpenGuide: 
           </p>
         )}
         {fs.status === "on_hold" && (
-          <p className="rounded-[10px] bg-[#FFF1F2] px-3.5 py-2.5 text-[15px] font-bold text-[#BE123C]">Skill Debt: {plural(fs.skillDebt.length, "course", "courses")} · clear to get your SPI</p>
+          <p className="rounded-[10px] bg-[#FFF1F2] px-3.5 py-2.5 text-[15px] font-bold text-[#BE123C]">Skill Debt: {plural(fs.skillDebt.length, "Course", "Courses")} · Clear to get your SPI</p>
         )}
         <button type="button" onClick={onOpenGuide} className="inline-flex items-center gap-1.5 text-[13px] font-semibold text-[#2563EB] underline underline-offset-[3px]">
           <Icon d={ICONS.info} className="!h-4 !w-4" />
-          How SPI Score works
+          How SPI Score Works
         </button>
       </div>
     </Card>
@@ -1214,7 +1257,7 @@ function FinalSpiGuide({ full, onClose }: { full: boolean; onClose: () => void }
         <div className="flex items-center gap-3 border-b border-[#E6ECF5] px-[22px] py-[18px]">
           <span className="text-[#2563EB]"><Icon d={ICONS.doc} className="!h-6 !w-6" /></span>
           <div>
-            <h2 className="text-lg font-bold text-[#0B1F4D]">How SPI Score works</h2>
+            <h2 className="text-lg font-bold text-[#0B1F4D]">How SPI Score Works</h2>
             <p className="mt-0.5 text-xs text-[#6B7280]">{full ? "Classroom Quizzes, Module Quizzes, Skill Assessments and the Final Skill Assessment." : "This semester's SPI is based on the Final Skill Assessment only."}</p>
           </div>
           <CloseButton onClose={onClose} />
@@ -1229,7 +1272,7 @@ function FinalSpiGuide({ full, onClose }: { full: boolean; onClose: () => void }
                   ? "Course score = CQ × 10% + MQ × 15% + SA × 25% + FSA × 50% → Level and Points (a part below 50% earns 0; FSA below 50% is F)"
                   : "Final Skill Assessment score (100%) → Level and Points"}
               </div>
-              <div className={box}><span className={label}>Step 2 · SPI</span>Σ (Points × Course Weight) ÷ Σ Course Weights</div>
+              <div className={box}><span className={label}>Step 2 · SPI</span>Σ (Points × Credits) ÷ Σ Credits</div>
             </div>
           </section>
           <section className="border-b border-[#E6ECF5] py-5">
@@ -1240,7 +1283,7 @@ function FinalSpiGuide({ full, onClose }: { full: boolean; onClose: () => void }
                   <tr key={level}>
                     <td className="w-[70px] border-b border-[#F1F4F9] px-2 py-[7px]"><LevelChip level={level as FinalLevel} /></td>
                     <td className="border-b border-[#F1F4F9] px-2 py-[7px]">{range}</td>
-                    <td className="border-b border-[#F1F4F9] px-2 py-[7px] text-right font-semibold text-[#0B1F4D]">{points} points</td>
+                    <td className="border-b border-[#F1F4F9] px-2 py-[7px] text-right font-semibold text-[#0B1F4D]">{points} Points</td>
                   </tr>
                 ))}
               </tbody>
@@ -1249,8 +1292,8 @@ function FinalSpiGuide({ full, onClose }: { full: boolean; onClose: () => void }
           <section className="py-5">
             <h3 className={h3}><span className="text-[#E11D48]"><Icon d={ICONS.shield} /></span>Skill Debt</h3>
             <ul className="grid list-disc gap-1.5 pl-5 text-[12.5px]">
-              <li>F (below 50%) or Ab (absent) in a course is a Skill Debt.</li>
-              <li>With a Skill Debt your SPI is on hold.</li>
+              <li>F (Below 50%) or Ab (Absent) in a course is a Skill Debt.</li>
+              <li>With a Skill Debt, your SPI is shown only after it is cleared.</li>
               <li>Re-attempt the Final Skill Assessment and score 50% or more to clear it.</li>
             </ul>
           </section>
@@ -1283,9 +1326,9 @@ export default function StudentReportView({ data, studentId, onSemester, updatin
         <header className="flex flex-wrap items-center gap-3.5">
           <span className="text-[#2563EB]"><Icon d={ICONS.chart} className="!h-8 !w-8" /></span>
           <div>
-            <h1 className="text-[22px] font-bold text-[#0B1F4D]">{midSemester ? "NIAT - SPI Progress Report" : "NIAT - SPI Student Report Card"}</h1>
+            <h1 className="text-[22px] font-bold text-[#0B1F4D]">{midSemester ? "NIAT – SPI Progress Report" : "NIAT – SPI Student Report Card"}</h1>
             <p className="mt-0.5 text-[13px]">
-              Skill Performance Index{ended ? " · Semester ended" : midSemester ? " · Semester in progress" : ""}
+              Skill Performance Index{ended ? " · Semester Ended" : midSemester ? " · Semester in Progress" : ""}
             </p>
           </div>
           <div className="ml-auto flex flex-col items-end gap-1.5">

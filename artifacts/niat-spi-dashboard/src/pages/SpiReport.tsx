@@ -108,10 +108,11 @@ export default function SpiReport() {
     );
   }
 
-  // The newest semester is the default report, so it needs no parameter; others stay in the link (shareable).
+  // The chosen semester always goes in the link (shareable): with no parameter the server opens the newest semester
+  // with a published Final SPI, which need not be the newest semester, so "no parameter" cannot mean "newest".
   const pickSemester = (next: string) => {
     const p = new URLSearchParams(params);
-    if (next && next !== data.semesters?.[0]?.semester) p.set("semester", next);
+    if (next) p.set("semester", next);
     else p.delete("semester");
     setLocation(p.toString() ? `${location}?${p}` : location, { replace: true });
   };

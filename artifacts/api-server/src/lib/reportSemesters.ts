@@ -31,6 +31,16 @@ export function reportSemesterTitle(report: object): string {
 }
 
 /**
+ * The semester a report link opens on when it names none: the newest semester in the menu with a published Final
+ * SPI (so a student whose Final SPI is out sees that score card first, even after the next semester has started),
+ * else the current report's semester. The other semesters stay in the menu.
+ */
+export function defaultReportSemester(menu: ReportSemester[], current: string, published: string[]): string {
+  const done = new Set(published.map((s) => s.trim()));
+  return sortReportSemesters(menu).find((s) => done.has(s.semester.trim()))?.semester ?? current;
+}
+
+/**
  * The menu for a report: the student's current report (`shown`, the default) and the saved semesters that have ended.
  * A saved semester that has not ended and is not the current one is left out: it is a stale copy (e.g. 2 Yenapoya
  * students once reported on the wrong semester, whose report was corrected). The current semester is added when it
