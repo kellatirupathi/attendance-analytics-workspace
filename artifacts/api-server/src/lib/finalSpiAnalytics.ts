@@ -32,10 +32,10 @@ const ROWS_SQL = `
     AND NOT (LOWER(TRIM(r.college)) = ANY($2::text[]))`;
 
 const WITH_VIEWS = {
-  columns: "v.popup_first_at, v.later_at, v.opened_at",
+  columns: "v.popup_first_at, v.opened_at",
   join: "LEFT JOIN spi_final_views v ON v.student_id = r.student_id AND v.semester = TRIM(r.semester) AND NOT v.is_test",
 };
-const NO_VIEWS = { columns: "NULL::timestamptz AS popup_first_at, NULL::timestamptz AS later_at, NULL::timestamptz AS opened_at", join: "" };
+const NO_VIEWS = { columns: "NULL::timestamptz AS popup_first_at, NULL::timestamptz AS opened_at", join: "" };
 
 type Raw = {
   student_id: string;
@@ -48,7 +48,6 @@ type Raw = {
   name: string | null;
   section: string | null;
   popup_first_at: Date | string | null;
-  later_at: Date | string | null;
   opened_at: Date | string | null;
 };
 
@@ -76,7 +75,6 @@ async function loadRows(scope: SessionScope): Promise<FinalViewRow[]> {
     spi: r.spi == null ? null : Number(r.spi),
     debt: Number(r.debt) || 0,
     popupFirstAt: iso(r.popup_first_at),
-    laterAt: iso(r.later_at),
     openedAt: iso(r.opened_at),
   }));
   cacheSet(key, out, 30 * 1000);

@@ -25,7 +25,7 @@ import { cn } from "@/lib/utils";
 
 const ROLES = ["superadmin", "admin", "hod", "capability_manager"];
 
-type Status = "not_seen" | "seen" | "later" | "opened";
+type Status = "not_seen" | "seen" | "opened";
 type Result = "spi" | "skill_debt" | "no_fsa";
 const BANDS = ["9–10", "8–9", "7–8", "6–7", "Below 6", "Skill Debt", "No FSA"] as const;
 type Band = (typeof BANDS)[number];
@@ -35,7 +35,6 @@ interface GroupRow {
   students: number;
   sawNotice: number;
   opened: number;
-  later: number;
   withSpi: number;
   skillDebt: number;
   noFsa: number;
@@ -97,11 +96,10 @@ const fmtDate = (iso: string | null) =>
 
 export const FINAL_STATUS: Record<Status, { label: string; className: string }> = {
   opened: { label: "Opened Score Card", className: "bg-emerald-50 text-emerald-800 ring-emerald-200" },
-  later: { label: "Clicked Later", className: "bg-amber-50 text-amber-800 ring-amber-200" },
   seen: { label: "Saw Popup", className: "bg-slate-100 text-slate-700 ring-slate-200" },
   not_seen: { label: "Not Seen", className: "bg-rose-50 text-rose-800 ring-rose-200" },
 };
-const STATUS_ORDER: Status[] = ["not_seen", "seen", "later", "opened"];
+const STATUS_ORDER: Status[] = ["not_seen", "seen", "opened"];
 const RESULT: Record<Result, { label: string; className: string }> = {
   spi: { label: "SPI", className: "bg-brand-50 text-brand-800 ring-brand-200" },
   skill_debt: { label: "Skill Debt", className: "bg-rose-50 text-rose-800 ring-rose-200" },
@@ -270,8 +268,8 @@ export default function FinalSpiAnalytics({ tabs }: { tabs?: ReactNode }) {
     const label = data?.groupBy === "section" ? "Section" : "College";
     exportCsv(
       `final-spi-${label.toLowerCase()}-wise-${new Date().toISOString().slice(0, 10)}.csv`,
-      [label, "Students", "SPI", "Skill Debt", "No FSA", "Avg SPI", "Saw Notice", "Saw Notice %", "Opened Score Card", "Opened %", "Clicked Later"],
-      groups.map((g) => [g.name, g.students, g.withSpi, g.skillDebt, g.noFsa, g.avgSpi ?? "", g.sawNotice, Math.round(pct(g.sawNotice, g.students) * 10) / 10, g.opened, Math.round(pct(g.opened, g.students) * 10) / 10, g.later]),
+      [label, "Students", "SPI", "Skill Debt", "No FSA", "Avg SPI", "Saw Notice", "Saw Notice %", "Opened Score Card", "Opened %"],
+      groups.map((g) => [g.name, g.students, g.withSpi, g.skillDebt, g.noFsa, g.avgSpi ?? "", g.sawNotice, Math.round(pct(g.sawNotice, g.students) * 10) / 10, g.opened, Math.round(pct(g.opened, g.students) * 10) / 10]),
     );
   };
   const exportStudents = async () => {
@@ -445,8 +443,7 @@ export default function FinalSpiAnalytics({ tabs }: { tabs?: ReactNode }) {
                 })}
                 {t &&
                   [
-                    { label: "Clicked Later", n: t.later, statuses: ["later"] as Status[], tone: "bg-amber-50", bar: "bg-amber-400" },
-                    { label: "Saw, Not Opened", n: t.later + t.seenOnly, statuses: ["seen", "later"] as Status[], tone: "bg-amber-50", bar: "bg-amber-400" },
+                    { label: "Saw, Not Opened", n: t.seenOnly, statuses: ["seen"] as Status[], tone: "bg-amber-50", bar: "bg-amber-400" },
                     { label: "Not Seen Yet", n: t.notSeen, statuses: ["not_seen"] as Status[], tone: "bg-rose-50", bar: "bg-rose-400" },
                   ].map((r, i) => (
                     <li key={r.label} className={cn("text-sm", i === 0 && "border-t border-dashed border-slate-200 pt-4")}>

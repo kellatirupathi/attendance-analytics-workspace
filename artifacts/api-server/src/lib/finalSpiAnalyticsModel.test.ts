@@ -5,26 +5,25 @@ import { bandOf, buildFinalAnalytics, finalFilterOptions, viewStatus, type Final
 const ALL = { page: 1, pageSize: 50, all: false };
 const row = (id: string, over: Partial<FinalViewRow> = {}): FinalViewRow => ({
   studentId: id, name: `Student ${id}`, college: "CDU", batch: "CDU Batch -1", semester: "Semester 3", section: "Sec A",
-  status: "spi", spi: 8.5, debt: 0, popupFirstAt: null, laterAt: null, openedAt: null, ...over,
+  status: "spi", spi: 8.5, debt: 0, popupFirstAt: null, openedAt: null, ...over,
 });
 // 2026-12-03 10:00 IST = 04:30 UTC; 2026-12-04 00:30 IST = 2026-12-03 19:00 UTC.
 const D3 = "2026-12-03T04:30:00.000Z";
 const D4 = "2026-12-03T19:00:00.000Z";
 const rows: FinalViewRow[] = [
   row("a", { spi: 9.79, popupFirstAt: D3, openedAt: D3 }),
-  row("b", { status: "on_hold", spi: 7.1, debt: 2, popupFirstAt: D3, laterAt: D3 }),
+  row("b", { status: "on_hold", spi: 7.1, debt: 2, popupFirstAt: D3 }),
   row("c", { spi: 6.2, popupFirstAt: D4 }),
   row("d", { spi: 5.5 }),
   row("e", { status: "no_fsa", spi: null, college: "Takshasila", batch: "Takshasila University Batch 1", section: "Sec 1", openedAt: D4 }),
 ];
 
-test("stage of a student: opened beats later beats seen", () => {
-  assert.equal(viewStatus({ popupFirstAt: D3, laterAt: D3, openedAt: D3 }), "opened");
-  assert.equal(viewStatus({ popupFirstAt: D3, laterAt: D3, openedAt: null }), "later");
-  assert.equal(viewStatus({ popupFirstAt: D3, laterAt: null, openedAt: null }), "seen");
-  assert.equal(viewStatus({ popupFirstAt: null, laterAt: null, openedAt: null }), "not_seen");
+test("stage of a student: opened beats seen (no Later stage)", () => {
+  assert.equal(viewStatus({ popupFirstAt: D3, openedAt: D3 }), "opened");
+  assert.equal(viewStatus({ popupFirstAt: D3, openedAt: null }), "seen");
+  assert.equal(viewStatus({ popupFirstAt: null, openedAt: null }), "not_seen");
   // Opened from the Semester menu without the popup still counts as opened.
-  assert.equal(viewStatus({ popupFirstAt: null, laterAt: null, openedAt: D3 }), "opened");
+  assert.equal(viewStatus({ popupFirstAt: null, openedAt: D3 }), "opened");
 });
 
 test("bands: SPI ranges, Skill Debt (even with a number kept for staff), No FSA", () => {
@@ -39,14 +38,15 @@ test("bands: SPI ranges, Skill Debt (even with a number kept for staff), No FSA"
 test("totals, funnel parts and result mix", () => {
   const a = buildFinalAnalytics(rows, {}, ALL);
   assert.deepEqual(
-    { students: a.totals.students, saw: a.totals.sawNotice, opened: a.totals.opened, later: a.totals.later, seenOnly: a.totals.seenOnly, notSeen: a.totals.notSeen },
-    { students: 5, saw: 4, opened: 2, later: 1, seenOnly: 1, notSeen: 1 },
+    { students: a.totals.students, saw: a.totals.sawNotice, opened: a.totals.opened, seenOnly: a.totals.seenOnly, notSeen: a.totals.notSeen },
+    { students: 5, saw: 4, opened: 2, seenOnly: 2, notSeen: 1 },
   );
   assert.deepEqual({ spi: a.totals.withSpi, debt: a.totals.skillDebt, noFsa: a.totals.noFsa }, { spi: 3, debt: 1, noFsa: 1 });
   // Average SPI over SPI students only (Skill Debt number is not shown to students, so not averaged).
   assert.equal(a.totals.avgSpi, Math.round(((9.79 + 6.2 + 5.5) / 3) * 100) / 100);
   assert.equal(a.totals.sawNotice + a.totals.notSeen, a.totals.students);
-  assert.equal(a.totals.opened + a.totals.later + a.totals.seenOnly + a.totals.notSeen, a.totals.students);
+  assert.equal(a.totals.opened + a.totals.seenOnly + a.totals.notSeen, a.totals.students);
+  assert.ok(!("later" in a.totals) && !a.groups.some((g) => "later" in g));
 });
 
 test("groups: by college; one college picked → by section", () => {

@@ -1353,7 +1353,7 @@ function FinalSpiGuide({ full, onClose }: { full: boolean; onClose: () => void }
  * that semester's report loads (the current one stays on screen).
  */
 /** Popup events for Final SPI Analysis; never blocks the page (errors ignored). Staff views are not saved by the server. */
-function sendFinalSpiView(studentId: string, semester: string, event: "shown" | "later" | "view") {
+function sendFinalSpiView(studentId: string, semester: string, event: "shown" | "view") {
   void fetch(`/api/attendance/students/${encodeURIComponent(studentId)}/final-spi-view`, {
     method: "POST",
     credentials: "include",
@@ -1365,26 +1365,22 @@ function sendFinalSpiView(studentId: string, semester: string, event: "shown" | 
 
 /**
  * "Your SPI Is Out": to every student of a published Final SPI, whichever semester the report opens on, until the
- * student clicks View. View opens that semester's score card (or just closes when it is already on screen); Later (or
- * Escape / outside click) closes it for this visit.
+ * student clicks View. View opens that semester's score card (or just closes when it is already on screen). There is no
+ * Later: Escape and clicks outside do not close it, so View is the only way on.
  */
-function FinalSpiNotice({ studentId, semester, onView, onLater }: { studentId: string; semester: string; onView: () => void; onLater: () => void }) {
+function FinalSpiNotice({ studentId, semester, onView }: { studentId: string; semester: string; onView: () => void }) {
   const sent = useRef(false);
   useEffect(() => {
     if (sent.current) return;
     sent.current = true;
     sendFinalSpiView(studentId, semester, "shown");
   }, [studentId, semester]);
-  const later = () => {
-    sendFinalSpiView(studentId, semester, "later");
-    onLater();
-  };
   const view = () => {
     sendFinalSpiView(studentId, semester, "view");
     onView();
   };
   return (
-    <Overlay onClose={later} labelledBy="final-spi-notice-title" className="place-items-center p-4 backdrop-blur-[6px]">
+    <Overlay onClose={() => {}} labelledBy="final-spi-notice-title" className="place-items-center p-4 backdrop-blur-[6px]">
       <div className="grid w-full max-w-[400px] justify-items-center gap-2.5 rounded-[20px] bg-white px-6 pb-5 pt-7 text-center shadow-[0_24px_60px_rgba(11,31,77,0.28)]">
         <span className="grid h-14 w-14 place-items-center rounded-full bg-[#EAF1FF] text-[#2563EB]"><Icon d={ICONS.trophy} className="!h-7 !w-7" /></span>
         <h2 id="final-spi-notice-title" className="mt-1 text-xl font-extrabold text-[#0B1F4D]">Your SPI Is Out</h2>
@@ -1399,13 +1395,6 @@ function FinalSpiNotice({ studentId, semester, onView, onLater }: { studentId: s
             className="min-h-11 w-full rounded-full bg-[#2563EB] px-5 text-[14px] font-bold text-white hover:bg-[#1D4FD8] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#2563EB]"
           >
             View SPI Score Card
-          </button>
-          <button
-            type="button"
-            onClick={later}
-            className="min-h-11 w-full rounded-full px-5 text-[14px] font-semibold text-[#6B7280] hover:bg-[#F3F7FE] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#2563EB]"
-          >
-            Later
           </button>
         </div>
       </div>
@@ -1489,7 +1478,6 @@ export default function StudentReportView({ data, studentId, onSemester, updatin
         <FinalSpiNotice
           studentId={data.studentId}
           semester={notice.semester}
-          onLater={() => setNoticeClosed(notice.semester)}
           onView={() => {
             setNoticeClosed(notice.semester);
             if (notice.semester !== (data.semester ?? data.semesterTitle ?? "").trim()) onSemester!(notice.semester);

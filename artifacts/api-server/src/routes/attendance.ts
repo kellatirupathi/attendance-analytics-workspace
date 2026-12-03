@@ -466,7 +466,7 @@ router.post(
     const studentId = String(req.params["studentId"] ?? "");
     const body = (req.body ?? {}) as { semester?: unknown; event?: unknown };
     const semester = typeof body.semester === "string" ? body.semester.trim().slice(0, 60) : "";
-    const event = body.event === "shown" || body.event === "later" || body.event === "view" ? body.event : null;
+    const event = body.event === "shown" || body.event === "view" ? body.event : null;
     if (!studentId || !validateStudentId.test(studentId) || !semester || !event) {
       res.status(400).json({ error: "Invalid request" });
       return;
