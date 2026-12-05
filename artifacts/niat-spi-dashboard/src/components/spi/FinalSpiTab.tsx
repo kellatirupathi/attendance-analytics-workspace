@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from "react";
-import { AlertTriangle, ArrowLeft, Check, ChevronRight, Circle, Download, Eye, GitCompare, Search, Send } from "lucide-react";
+import { AlertTriangle, ArrowLeft, Check, Circle, Download, Eye, GitCompare, Search, Send } from "lucide-react";
 import { useToast } from "@/hooks/use-toast";
 import {
   METHOD_DETAIL,
@@ -113,7 +113,7 @@ function MethodPicker({ scope, label }: { scope: FinalSpiScope; label: string })
       value={value}
       disabled={setMethod.isPending}
       onChange={(e) => void onChange(e.target.value)}
-      className={cn(field, "h-9 min-w-[150px]", !scope.methodSet && "border-amber-400 bg-amber-50")}
+      className={cn(field, "h-9 min-w-[136px]", !scope.methodSet && "border-amber-400 bg-amber-50")}
     >
       {methodOptions.map((o) => (
         <option key={o.value} value={o.value}>
@@ -258,12 +258,13 @@ function BatchList({ rows, onOpen, canPublish }: { rows: FinalSpiScope[]; onOpen
                 <th className={cn(th, "text-right")}>Students</th>
                 <th className={cn(th, "text-right")}>Got SPI</th>
                 <th className={th}>Status</th>
+                <th className={th}><span className="sr-only">Open</span></th>
               </tr>
             </thead>
             <tbody>
               {shown.length === 0 && (
                 <tr>
-                  <td colSpan={8} className="px-4 py-10 text-center text-sm text-slate-500">
+                  <td colSpan={9} className="px-4 py-10 text-center text-sm text-slate-500">
                     {rows.length === 0 ? "No Final Skill Assessment data yet." : "No batch matches these filters."}
                   </td>
                 </tr>
@@ -273,19 +274,9 @@ function BatchList({ rows, onOpen, canPublish }: { rows: FinalSpiScope[]; onOpen
                 const v = s.runs[0];
                 return (
                   <tr key={scopeKey(s)} className="border-t border-slate-100">
-                    <td className="max-w-[250px] px-3 py-1.5 text-sm">
-                      <button
-                        type="button"
-                        onClick={() => onOpen(s)}
-                        aria-label={`Open ${s.college} ${s.batch} ${s.semester}`}
-                        className="group -mx-2 flex min-h-[44px] w-[calc(100%+16px)] flex-col justify-center rounded-lg px-2 text-left hover:bg-slate-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-violet-600"
-                      >
-                        <span className="flex w-full items-center gap-1">
-                          <span className="block min-w-0 truncate font-medium text-violet-700 group-hover:underline" title={s.college}>{s.college}</span>
-                          <ChevronRight className="h-4 w-4 shrink-0 text-slate-400" aria-hidden />
-                        </span>
-                        <span className="block w-full truncate text-xs text-slate-600" title={s.batch}>{s.batch}</span>
-                      </button>
+                    <td className="max-w-[190px] px-3 py-2.5 text-sm">
+                      <span className="block truncate font-medium text-slate-900" title={s.college}>{s.college}</span>
+                      <span className="block truncate text-xs text-slate-600" title={s.batch}>{s.batch}</span>
                     </td>
                     <td className={td}>{s.semester}</td>
                     <td className={td}>{fmtDay(s.semesterEnd)}</td>
@@ -294,6 +285,11 @@ function BatchList({ rows, onOpen, canPublish }: { rows: FinalSpiScope[]; onOpen
                     <td className={cn(td, "text-right tabular-nums")}>{v ? v.students.toLocaleString("en-IN") : s.fsaStudents.toLocaleString("en-IN")}</td>
                     <td className={cn(td, "text-right tabular-nums")}>{v ? v.withSpi.toLocaleString("en-IN") : "–"}</td>
                     <td className="px-3 py-2"><StatusChip status={st} /></td>
+                    <td className="py-2 pl-1 pr-3 text-right">
+                      <Button variant="outline" size="sm" onClick={() => onOpen(s)} aria-label={`Open ${s.college} ${s.batch} ${s.semester}`}>
+                        Open
+                      </Button>
+                    </td>
                   </tr>
                 );
               })}
