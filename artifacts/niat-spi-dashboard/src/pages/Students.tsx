@@ -31,7 +31,7 @@ import {
 /**
  * Student Directory: every number is the student report's own (eligibility, attendance, quiz averages,
  * expected SPI, skill debt), read from the saved reports by /api/dashboard/directory. The filter bar is the one on
- * Student Attendance Stats: College › Batch › Semester and Student search in view, the rest under More filters.
+ * Student Attendance Stats: College › Semester › Batch and Student search in view, the rest under More filters.
  */
 const STALE = 5 * 60_000;
 const selectClass = "h-10 w-full rounded-lg border border-slate-300 bg-white px-3 text-sm text-slate-900 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-violet-600";

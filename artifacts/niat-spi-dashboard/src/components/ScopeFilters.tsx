@@ -1,6 +1,6 @@
 /* ------------------------------------------------------------------ */
 /*  The filter bar shared by Student Attendance Stats, Assessments    */
-/*  and SPI Quiz Analytics: College › Batch › Semester always in view, */
+/*  and SPI Quiz Analytics: College › Semester › Batch always in view, */
 /*  the rest behind "More filters" (a side panel, applied together),  */
 /*  the filters in use as removable chips, and one Export menu.        */
 /* ------------------------------------------------------------------ */
@@ -50,9 +50,39 @@ export function shortSemester(title: string): string {
   return title.replace(/^Semester\s+/i, "Sem ");
 }
 
-/** "Current semester", or "Sem 3 (ended)". */
+/** "Current semester", or "Sem 3 · Ended". */
 export function termLabel(term: Term): string {
-  return term ? `${shortSemester(term)} (ended)` : "Current semester";
+  return term ? `${shortSemester(term)} · Ended` : "Current semester";
+}
+
+/**
+ * The Batch menu's choices: in the current semester a batch waiting for its next semester gets a "Sem ended" tag and
+ * its semester in the hint; once a semester is picked (an ended one, or Final SPI's "All published") every batch is of
+ * that semester, so no tag and only the student count.
+ */
+export function batchMenuOptions(batches: ScopeBatch[], { multiCampus, term, allTermLabel }: { multiCampus: boolean; term: Term; allTermLabel?: string }) {
+  const current = !term && !allTermLabel;
+  return batches.map((item) => ({
+    id: `${item.campus}	${item.batch}`,
+    label: multiCampus ? `${item.campus} — ${item.batch}` : item.batch,
+    badge: current && item.ended ? "Sem ended" : undefined,
+    hint: current || (allTermLabel && !term) ? `${shortSemester(item.semester)} · ${item.students.toLocaleString("en-IN")}` : item.students.toLocaleString("en-IN"),
+  }));
+}
+
+/** The grey caption at the top of the Batch menu. */
+export function batchMenuHeader(term: Term, allTermLabel?: string): string {
+  if (term) return `Batches in ${termLabel(term)}`;
+  return `Batches · ${allTermLabel ?? "Current semester"}`;
+}
+
+/** A group heading in a single-choice menu (Semester: Running now / Ended). */
+export function MenuGroup({ label, first = false }: { label: string; first?: boolean }) {
+  return (
+    <p role="presentation" className={cn("px-2 pb-1 text-[11px] font-bold uppercase tracking-wider text-slate-500", first ? "pt-1" : "mt-1 border-t border-slate-200 pt-2.5")}>
+      {label}
+    </p>
+  );
 }
 
 /** Reads the Semester filter from a link; the old running / ended values mean the current semester. */
@@ -132,7 +162,8 @@ export function Segmented<T extends string>({ label, value, options, onChange }:
 }
 
 /**
- * College › Batch › Semester (always in view), "More filters" with a count, Clear all, and the filters in use as chips.
+ * College › Semester › Batch (always in view), "More filters" with a count, Clear all, and the filters in use as chips.
+ * Semester comes before Batch: pick the semester (current, or an ended one), then its batches.
  * `semesterNote`: replaces the Semester choices with a note and an action (e.g. a date filter is on).
  */
 export function ScopeFilterBar({
@@ -176,25 +207,22 @@ export function ScopeFilterBar({
   chips: FilterChip[];
   anyFilter: boolean;
   onClearAll: () => void;
-  /** One more field after Semester, always in view (e.g. SPI Quiz: Student search). */
+  /** One more field after Batch, always in view (e.g. SPI Quiz: Student search). */
   extra?: ReactNode;
   /** New numbers are loading for the filters just set: shown next to the buttons (no layout shift). */
   updating?: boolean;
-  /** Label of the empty Semester choice instead of "Current semester" (e.g. Final SPI: "All published"); hides the batch note. */
+  /** Label of the empty Semester choice instead of "Current semester" (e.g. Final SPI: "All published"). */
   allTermLabel?: string;
 }) {
   const multiCampus = campuses.length !== 1;
+  // The Semester menu closes on a pick, so the next step (Batch) is one click away.
+  const [semesterOpen, setSemesterOpen] = useState(false);
+  const pickTerm = (next: Term) => {
+    setSemesterOpen(false);
+    onTerm(next);
+  };
   const shownBatches = campuses.length ? batchOptions.filter((b) => campuses.includes(b.campus)) : batchOptions;
   const pastChoices = pastSemesterChoices(pastSemesters, campuses);
-  const quoted = (names: string[]) => names.map((n) => `“${n}”`).join(" or ");
-  // A grey line under the batches: where the batches of the other semesters are.
-  const batchFooter = allTermLabel
-    ? undefined
-    : term
-    ? `These are the batches of ${termLabel(term)}. For today's batches, choose “Current semester” in Semester.`
-    : pastChoices.length
-      ? `Batches of a semester that has ended are not here. To see them, choose ${quoted(pastChoices.map((c) => termLabel(c.semester)))} in Semester.`
-      : undefined;
   // The semester picked stays in the menu even when the colleges picked have none of it (it then shows no students).
   if (term && !pastChoices.some((c) => c.semester === term)) pastChoices.unshift({ semester: term, students: 0 });
   return (
@@ -217,24 +245,8 @@ export function ScopeFilterBar({
               />
             )}
           </FilterField>
-          <FilterField label="Batch">
-            <CheckMenu
-              chevron
-              className={fieldTrigger}
-              label={batches.length === 1 ? batches[0]!.split("\t")[1]! : batches.length ? `${batches.length} batches` : "All batches"}
-              options={shownBatches.map((item) => ({
-                id: `${item.campus}\t${item.batch}`,
-                label: multiCampus ? `${item.campus} — ${item.batch}` : item.batch,
-                badge: item.ended ? "Ended" : undefined,
-                hint: `${shortSemester(item.semester)} · ${item.students.toLocaleString("en-IN")}`,
-              }))}
-              selected={batches}
-              onChange={onBatches}
-              footer={batchFooter}
-            />
-          </FilterField>
           <FilterField label="Semester">
-            <Popover>
+            <Popover open={semesterOpen} onOpenChange={setSemesterOpen}>
               <PopoverTrigger asChild>
                 <Button variant="outline" className={fieldTrigger}>
                   <span className="min-w-0 truncate">{semesterNote ? semesterNote.label : !term && allTermLabel ? allTermLabel : termLabel(term)}</span>
@@ -249,20 +261,34 @@ export function ScopeFilterBar({
                   </div>
                 ) : (
                   <>
-                    <MenuOption on={term === ""} label={allTermLabel ?? "Current semester"} onSelect={() => onTerm("")} />
+                    {!allTermLabel && <MenuGroup label="Running now" first />}
+                    <MenuOption on={term === ""} label={allTermLabel ?? "Current semester"} onSelect={() => pickTerm("")} />
+                    {pastChoices.length > 0 && <MenuGroup label="Ended" />}
                     {pastChoices.map((c) => (
                       <MenuOption
                         key={c.semester}
                         on={term === c.semester}
-                        label={termLabel(c.semester)}
+                        label={shortSemester(c.semester)}
                         hint={c.students ? `${c.students.toLocaleString("en-IN")} students` : undefined}
-                        onSelect={() => onTerm(c.semester)}
+                        onSelect={() => pickTerm(c.semester)}
                       />
                     ))}
                   </>
                 )}
               </PopoverContent>
             </Popover>
+          </FilterField>
+          <FilterField label="Batch">
+            <CheckMenu
+              chevron
+              className={fieldTrigger}
+              label={batches.length === 1 ? batches[0]!.split("\t")[1]! : batches.length ? `${batches.length} batches` : "All batches"}
+              options={batchMenuOptions(shownBatches, { multiCampus, term, allTermLabel })}
+              selected={batches}
+              onChange={onBatches}
+              header={batchMenuHeader(term, allTermLabel)}
+              contentClassName="w-96 max-w-[calc(100vw-32px)]"
+            />
           </FilterField>
           {extra}
         </div>

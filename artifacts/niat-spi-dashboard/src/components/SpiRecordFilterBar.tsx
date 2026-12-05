@@ -327,7 +327,9 @@ export function CheckMenu({
   onChange,
   className,
   chevron,
+  header,
   footer,
+  contentClassName,
 }: {
   label: string;
   /** `hint`: muted text after the label (e.g. a batch's semester and student count). */
@@ -338,8 +340,12 @@ export function CheckMenu({
   className?: string;
   /** Shows a down arrow, so the button reads as a dropdown. */
   chevron?: boolean;
-  /** A short grey note under the list (e.g. where the batches of an ended semester are). */
+  /** A short grey caption above the list (e.g. "Batches in Sem 3 · Ended"). */
+  header?: ReactNode;
+  /** A short grey note under the list. */
   footer?: ReactNode;
+  /** Overrides the menu's default width. */
+  contentClassName?: string;
 }) {
   const [search, setSearch] = useState("");
   const searchRef = useRef<HTMLInputElement>(null);
@@ -366,13 +372,14 @@ export function CheckMenu({
         </Button>
       </PopoverTrigger>
       <PopoverContent
-        className="w-72"
+        className={cn("w-72", contentClassName)}
         align="start"
         onOpenAutoFocus={(event) => {
           event.preventDefault();
           searchRef.current?.focus();
         }}
       >
+        {header && <p data-testid="check-menu-header" className="mb-2 text-xs font-semibold text-gray-500">{header}</p>}
         {options.length > 0 && (
           <>
             <Input

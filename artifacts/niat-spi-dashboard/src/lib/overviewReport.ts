@@ -77,7 +77,7 @@ export interface TrendPoint {
   scheduled: number;
 }
 
-/** The Student Directory's filters this page uses (College, Batch, Semester; Section and Subject under More filters). */
+/** The Student Directory's filters this page uses (College, Semester, Batch; Section and Subject under More filters). */
 export type OverviewFilters = Pick<DirectoryFilters, "colleges" | "batches" | "term" | "sections" | "subject">;
 export const NO_OVERVIEW_FILTERS: OverviewFilters = { colleges: [], batches: [], term: "", sections: [], subject: "" };
 

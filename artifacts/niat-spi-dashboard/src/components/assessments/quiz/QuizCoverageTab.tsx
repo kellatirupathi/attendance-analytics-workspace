@@ -29,7 +29,7 @@ interface Draft {
 }
 
 /**
- * Assessments → Classroom Quiz (and Module Quiz, Skill Assessment, by quizType): College › Batch › Semester and
+ * Assessments → Classroom Quiz (and Module Quiz, Skill Assessment, by quizType): College › Semester › Batch and
  * More filters (as on Student Attendance Stats), four cards, a Campus | Students table, a student side panel and
  * one Export button. Numbers come from the server; filters apply to everything.
  */

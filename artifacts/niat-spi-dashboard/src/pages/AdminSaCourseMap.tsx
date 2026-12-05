@@ -164,16 +164,19 @@ export default function AdminSaCourseMap() {
             className="w-full sm:w-64"
           />
         </FilterField>
-        <FilterField label="Batch" htmlFor="sa-map-batch">
-          <Select value={batch || ALL} onValueChange={pickBatch} disabled={!college}>
-            <SelectTrigger id="sa-map-batch" className="h-9 w-full sm:w-44" title={college ? undefined : "Pick a college first"}>
+        <FilterField label="Semester Status" htmlFor="sa-map-period">
+          <Select value={period} onValueChange={(v) => setPeriod(v as SemesterPeriod)}>
+            <SelectTrigger
+              id="sa-map-period"
+              className="h-9 w-full sm:w-36"
+              title="Running: the batch is in this semester now. Ended: the semester is over."
+            >
               <SelectValue />
             </SelectTrigger>
             <SelectContent>
-              <SelectItem value={ALL}>All Batches</SelectItem>
-              {options.batches.map((b) => (
-                <SelectItem key={b} value={b}>
-                  {b}
+              {PERIODS.map(([value, label]) => (
+                <SelectItem key={value} value={value}>
+                  {label}
                 </SelectItem>
               ))}
             </SelectContent>
@@ -194,19 +197,16 @@ export default function AdminSaCourseMap() {
             </SelectContent>
           </Select>
         </FilterField>
-        <FilterField label="Semester Status" htmlFor="sa-map-period">
-          <Select value={period} onValueChange={(v) => setPeriod(v as SemesterPeriod)}>
-            <SelectTrigger
-              id="sa-map-period"
-              className="h-9 w-full sm:w-36"
-              title="Running: the batch is in this semester now. Ended: the semester is over."
-            >
+        <FilterField label="Batch" htmlFor="sa-map-batch">
+          <Select value={batch || ALL} onValueChange={pickBatch} disabled={!college}>
+            <SelectTrigger id="sa-map-batch" className="h-9 w-full sm:w-44" title={college ? undefined : "Pick a college first"}>
               <SelectValue />
             </SelectTrigger>
             <SelectContent>
-              {PERIODS.map(([value, label]) => (
-                <SelectItem key={value} value={value}>
-                  {label}
+              <SelectItem value={ALL}>All Batches</SelectItem>
+              {options.batches.map((b) => (
+                <SelectItem key={b} value={b}>
+                  {b}
                 </SelectItem>
               ))}
             </SelectContent>

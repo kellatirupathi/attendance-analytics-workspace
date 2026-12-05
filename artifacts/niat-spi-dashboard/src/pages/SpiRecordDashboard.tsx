@@ -21,7 +21,7 @@ import { useLocation } from "wouter";
  * /api/dashboard/directory/spi-record, so CQ / MQ / SA are the Student Directory's own numbers. "SPI up to" picks the
  * parts counted; the score is scaled to 100. "All (with FSA)" opens once any Final Skill Assessment result is in.
  * FSA avg and the published Final SPI (newest Publish on the Final SPI tab, never a Preview) show next to the interim
- * numbers; an on-hold student's number is never sent. Filters as on the other pages: College › Batch › Semester › SPI
+ * numbers; an on-hold student's number is never sent. Filters as on the other pages: College › Semester › Batch › SPI
  * up to, the rest under More filters.
  */
 const STALE = 5 * 60_000;
