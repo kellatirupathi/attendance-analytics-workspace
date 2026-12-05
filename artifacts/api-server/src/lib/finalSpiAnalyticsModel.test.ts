@@ -128,3 +128,12 @@ test("latest published semester per batch; batches and semesters in totals", () 
   assert.equal(latest.totals.batches, 2);
   assert.deepEqual(latest.totals.semesters, ["Semester 1", "Semester 3"]);
 });
+
+test("groups carry their batch · semester (sorted, distinct) for the line under the name", () => {
+  const more = [...rows, row("f", { batch: "CDU Batch -2", semester: "Semester 1" }), row("g", { batch: " CDU Batch -1 ", semester: "Semester 3 " })];
+  const a = buildFinalAnalytics(more, {}, ALL);
+  assert.deepEqual(a.groups.find((g) => g.name === "CDU")?.places, ["CDU Batch -1 · Semester 3", "CDU Batch -2 · Semester 1"]);
+  assert.deepEqual(a.groups.find((g) => g.name === "Takshasila")?.places, ["Takshasila University Batch 1 · Semester 3"]);
+  const sec = buildFinalAnalytics(rows, { colleges: ["CDU"] }, ALL);
+  assert.deepEqual(sec.groups[0]?.places, ["CDU Batch -1 · Semester 3"]);
+});

@@ -66,6 +66,8 @@ export interface FinalGroupRow {
   skillDebt: number;
   noFsa: number;
   avgSpi: number | null;
+  /** Its batches and semesters, "Batch · Semester", sorted (shown under the name). */
+  places: string[];
 }
 
 export interface FinalStudentRow {
@@ -140,6 +142,7 @@ function group(name: string, rows: { row: FinalViewRow; status: FinalViewStatus 
     skillDebt: rows.filter((x) => resultKind(x.row) === "skill_debt").length,
     noFsa: rows.filter((x) => resultKind(x.row) === "no_fsa").length,
     avgSpi: mean(spis),
+    places: [...new Set(rows.map((x) => `${x.row.batch.trim()} · ${x.row.semester.trim()}`))].sort((a, b) => a.localeCompare(b)),
   };
 }
 

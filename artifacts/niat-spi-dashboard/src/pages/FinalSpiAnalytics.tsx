@@ -39,6 +39,8 @@ interface GroupRow {
   skillDebt: number;
   noFsa: number;
   avgSpi: number | null;
+  /** "Batch · Semester" of its students (missing on an older server). */
+  places?: string[];
 }
 
 interface StudentRow {
@@ -268,16 +270,16 @@ export default function FinalSpiAnalytics({ tabs }: { tabs?: ReactNode }) {
     const label = data?.groupBy === "section" ? "Section" : "College";
     exportCsv(
       `final-spi-${label.toLowerCase()}-wise-${new Date().toISOString().slice(0, 10)}.csv`,
-      [label, "Students", "SPI", "Skill Debt", "No FSA", "Avg SPI", "Saw Notice", "Saw Notice %", "Opened Score Card", "Opened %"],
-      groups.map((g) => [g.name, g.students, g.withSpi, g.skillDebt, g.noFsa, g.avgSpi ?? "", g.sawNotice, Math.round(pct(g.sawNotice, g.students) * 10) / 10, g.opened, Math.round(pct(g.opened, g.students) * 10) / 10]),
+      [label, "Batch · Semester", "Students", "SPI", "Skill Debt", "No FSA", "Avg SPI", "Saw Notice", "Saw Notice %", "Opened Score Card", "Opened %"],
+      groups.map((g) => [g.name, (g.places ?? []).join("; "), g.students, g.withSpi, g.skillDebt, g.noFsa, g.avgSpi ?? "", g.sawNotice, Math.round(pct(g.sawNotice, g.students) * 10) / 10, g.opened, Math.round(pct(g.opened, g.students) * 10) / 10]),
     );
   };
   const exportStudents = async () => {
     const all = await getJson<Analytics>(`/api/dashboard/final-spi?${params.toString()}&export=1`);
     exportCsv(
       `final-spi-students-${new Date().toISOString().slice(0, 10)}.csv`,
-      ["Student ID", "Name", "College", "Batch", "Semester", "Section", "Result", "SPI", "Skill Debt Courses", "Status", "First Seen", "Opened Score Card", "Report Link"],
-      all.students.rows.map((r) => [r.studentId, r.name ?? "", r.college, r.batch, r.semester, r.section ?? "", RESULT[r.result].label, r.spi ?? "", r.debt || "", FINAL_STATUS[r.status].label, r.firstSeenAt ?? "", r.openedAt ?? "", `${window.location.origin}${reportPath(r)}`]),
+      ["Student ID", "Name", "College", "Batch", "Semester", "Section", "Result", "SPI", "Skill Debt Courses", "Status", "First Seen", "Opened Score Card"],
+      all.students.rows.map((r) => [r.studentId, r.name ?? "", r.college, r.batch, r.semester, r.section ?? "", RESULT[r.result].label, r.spi ?? "", r.debt || "", FINAL_STATUS[r.status].label, r.firstSeenAt ?? "", r.openedAt ?? ""]),
     );
   };
 
@@ -538,6 +540,11 @@ export default function FinalSpiAnalytics({ tabs }: { tabs?: ReactNode }) {
                           </button>
                         ) : (
                           <span className="block min-w-0 truncate font-medium text-slate-800" title={g.name}>{g.name}</span>
+                        )}
+                        {g.places && g.places.length > 0 && (
+                          <span className="mt-0.5 block min-w-0 truncate text-xs font-normal text-slate-500" title={g.places.join("\n")}>
+                            {g.places.length <= 2 ? g.places.join(", ") : `${g.places[0]} +${g.places.length - 1} more`}
+                          </span>
                         )}
                       </td>
                       <td className={num}>{fmtInt(g.students)}</td>
