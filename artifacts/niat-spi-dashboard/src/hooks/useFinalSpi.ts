@@ -30,6 +30,8 @@ export interface FinalSpiScope {
   fsaCourses: number;
   fsaStudents: number;
   fsaWrittenStudents: number;
+  /** Which semester courses had an FSA (api-server finalCourseCoverage.ts). Missing on an older server. */
+  coverage?: FinalCourseCoverage;
   semesterEnd: string | null;
   ended: boolean;
   /** Set for the batch, else the newest version's; null = not decided. */
@@ -37,6 +39,14 @@ export interface FinalSpiScope {
   methodSet: boolean;
   /** Newest first: students see runs[0]. */
   runs: FinalSpiRun[];
+}
+
+/** api-server finalCourseCoverage.ts FinalCourseCoverage. */
+export interface FinalCourseCoverage {
+  courses: string[];
+  held: string[];
+  notHeld: string[];
+  notMapped: string[];
 }
 
 /** api-server fsaOnlySpi.ts FinalSpiStats. */
@@ -141,9 +151,9 @@ export function useSetFinalSpiMethod() {
 export function usePublishFinalSpi() {
   const queryClient = useQueryClient();
   return useMutation({
-    mutationFn: async (input: ScopeKey & { note?: string }) =>
+    mutationFn: async (input: ScopeKey & { note?: string; allowPartial?: boolean }) =>
       json<{ runId: number; students: number; withSpi: number; onHold: number; noFsa: number }>(
-        await send("POST", "/api/admin/final-spi/publish", { ...scopeOnly(input), note: input.note }),
+        await send("POST", "/api/admin/final-spi/publish", { ...scopeOnly(input), note: input.note, allowPartial: input.allowPartial === true }),
       ),
     onSuccess: () => queryClient.invalidateQueries({ queryKey: KEY }),
   });

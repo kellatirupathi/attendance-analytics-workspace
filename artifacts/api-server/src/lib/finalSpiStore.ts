@@ -32,6 +32,7 @@ import {
   type SpiMethod,
 } from "./fsaOnlySpi.js";
 import type { SkillAssessmentRow } from "./spiScorecardRules.js";
+import { coverageComplete, finalCourseCoverage, type FinalCourseCoverage } from "./finalCourseCoverage.js";
 
 const CREATE_RUNS = `CREATE TABLE IF NOT EXISTS spi_final_runs (
     id serial PRIMARY KEY,
@@ -124,6 +125,8 @@ export interface FinalSpiScopeRow extends FsaOnlyScope {
   fsaCourses: number;
   fsaStudents: number;
   fsaWrittenStudents: number;
+  /** Which semester courses had an FSA (finalCourseCoverage.ts). */
+  coverage: FinalCourseCoverage;
   /** Semester end date from the saved reports (YYYY-MM-DD); null when none has one. */
   semesterEnd: string | null;
   /** True once semesterEnd is before today in India. Generating needs it. */
@@ -140,11 +143,12 @@ export interface FinalSpiScopeRow extends FsaOnlyScope {
 export async function listFinalSpiScopes(): Promise<FinalSpiScopeRow[]> {
   const fsa = await bqQuery<{
     college: string; batch: string; semester: string; fsa_from: string | null; fsa_to: string | null;
-    courses: string; students: string; written: string;
+    courses: string; students: string; written: string; course_codes: string | null;
   }>(
     `SELECT TRIM(institute_name) AS college, TRIM(batch_name) AS batch, TRIM(derived_semester_title) AS semester,
        CAST(MIN(DATE(assessment_open_at)) AS STRING) AS fsa_from, CAST(MAX(DATE(assessment_open_at)) AS STRING) AS fsa_to,
        COUNT(DISTINCT TRIM(semester_course_name)) AS courses, COUNT(DISTINCT student_user_id) AS students,
+       ARRAY_TO_STRING(ARRAY_AGG(DISTINCT TRIM(semester_course_name) IGNORE NULLS), '|') AS course_codes,
        COUNT(DISTINCT IF(UPPER(TRIM(IFNULL(attempt_status, ''))) = 'ATTEMPTED', student_user_id, NULL)) AS written
      FROM ${SKILL_ASSESSMENT_TABLE}
      WHERE ${finalAssessmentSql()} AND institute_name IS NOT NULL AND batch_name IS NOT NULL AND derived_semester_title IS NOT NULL
@@ -159,7 +163,7 @@ export async function listFinalSpiScopes(): Promise<FinalSpiScopeRow[]> {
        FROM spi_report_history WHERE batch IS NOT NULL GROUP BY 1, 2, 3`,
     )
   ).rows;
-  const [runs, methods] = await Promise.all([listRuns(), listMethods()]);
+  const [runs, methods, courseCounts, map] = await Promise.all([listRuns(), listMethods(), reportCourseCounts(fsa), getSkillAssessmentMap()]);
   const today = todayInIndia();
   return fsa
     .map((r) => {
@@ -167,6 +171,13 @@ export async function listFinalSpiScopes(): Promise<FinalSpiScopeRow[]> {
       const semesterEnd = ends.find((e) => sameScope(e, scope))?.semester_end ?? null;
       const own = runs.filter((run) => sameScope(run.scope, scope)).map((run) => run.run);
       const set = methods.find((m) => sameScope(m, scope))?.method ?? null;
+      const counts = courseCounts.get(scopeId(scope));
+      const coverage = finalCourseCoverage(
+        counts?.courses ?? [],
+        counts?.students ?? 0,
+        (r.course_codes ?? "").split("|"),
+        (code) => reportCourseIn(map.value, scope.college, scope.batch, scope.semester, code),
+      );
       return {
         ...scope,
         fsaFrom: r.fsa_from,
@@ -174,6 +185,7 @@ export async function listFinalSpiScopes(): Promise<FinalSpiScopeRow[]> {
         fsaCourses: Number(r.courses) || 0,
         fsaStudents: Number(r.students) || 0,
         fsaWrittenStudents: Number(r.written) || 0,
+        coverage,
         semesterEnd,
         ended: semesterEnd != null && semesterEnd < today,
         method: set ?? own[0]?.method ?? null,
@@ -182,6 +194,36 @@ export async function listFinalSpiScopes(): Promise<FinalSpiScopeRow[]> {
       };
     })
     .sort((a, b) => (b.fsaTo ?? "").localeCompare(a.fsaTo ?? "") || a.college.localeCompare(b.college));
+}
+
+const scopeId = (s: FsaOnlyScope) => [s.college, s.batch, s.semester].map((x) => x.trim().toLowerCase()).join("|");
+
+/** Per scope: its students (newest saved copy of that semester's report) and how many carry each course. One query. */
+async function reportCourseCounts(scopes: FsaOnlyScope[]): Promise<Map<string, { students: number; courses: { course: string; students: number }[] }>> {
+  const out = new Map<string, { students: number; courses: { course: string; students: number }[] }>();
+  if (scopes.length === 0) return out;
+  const { rows } = await pool.query<{ college: string; batch: string; semester: string; course: string | null; students: number; total: number }>(
+    `WITH s AS (
+       SELECT DISTINCT ON (h.student_id, TRIM(h.college), TRIM(h.batch), TRIM(h.semester))
+         h.student_id, TRIM(h.college) AS college, TRIM(h.batch) AS batch, TRIM(h.semester) AS semester, h.report
+       FROM spi_report_history h
+       WHERE (TRIM(h.college), TRIM(h.batch), TRIM(h.semester)) IN (SELECT * FROM unnest($1::text[], $2::text[], $3::text[]))
+         AND ${savedReportLatestCopySql("h")}
+       ORDER BY h.student_id, TRIM(h.college), TRIM(h.batch), TRIM(h.semester), h.built_at DESC),
+     t AS (SELECT college, batch, semester, count(*)::int AS total FROM s GROUP BY 1, 2, 3)
+     SELECT s.college, s.batch, s.semester, TRIM(co->>'name') AS course, count(*)::int AS students, t.total
+     FROM s JOIN t USING (college, batch, semester)
+       CROSS JOIN LATERAL jsonb_array_elements(CASE WHEN jsonb_typeof(s.report->'courses') = 'array' THEN s.report->'courses' ELSE '[]'::jsonb END) co
+     GROUP BY 1, 2, 3, 4, t.total`,
+    [scopes.map((x) => x.college.trim()), scopes.map((x) => x.batch.trim()), scopes.map((x) => x.semester.trim())],
+  );
+  for (const r of rows) {
+    const id = scopeId(r);
+    const entry = out.get(id) ?? { students: r.total, courses: [] };
+    if (r.course) entry.courses.push({ course: r.course, students: r.students });
+    out.set(id, entry);
+  }
+  return out;
 }
 
 async function listRuns(): Promise<{ scope: FsaOnlyScope; run: FinalSpiRun }[]> {
@@ -328,12 +370,22 @@ export async function computeScope(scope: FsaOnlyScope, method: SpiMethod = "fsa
  */
 export async function publishFinalSpi(
   scope: FsaOnlyScope,
-  { by, note }: { by: string | null; note?: string | null },
+  { by, note, allowPartial = false }: { by: string | null; note?: string | null; allowPartial?: boolean },
 ): Promise<{ ok: true; runId: number; summary: ScopeSummary } | { ok: false; error: string }> {
   const row = (await listFinalSpiScopes()).find((s) => sameScope(s, scope));
   if (!row) return { ok: false, error: "No Final Skill Assessment data for this college, batch and semester" };
   if (!row.ended) return { ok: false, error: `The semester has not ended yet${row.semesterEnd ? ` (ends ${row.semesterEnd})` : ""}` };
   if (!row.methodSet || !row.method) return { ok: false, error: "Set the SPI method for this batch first" };
+  const cov = row.coverage;
+  const partial = !coverageComplete(cov);
+  if (partial && !allowPartial) {
+    return {
+      ok: false,
+      error: `Final Skill Assessment held for ${cov.held.length} of ${cov.courses.length} courses (not held: ${cov.notHeld.join(", ")}). Confirm to publish with these courses only.`,
+    };
+  }
+  const coverageNote = partial ? `FSA held for ${cov.held.length} of ${cov.courses.length} courses; not held: ${cov.notHeld.join(", ")}` : null;
+  note = [note?.trim() || null, coverageNote].filter(Boolean).join(" · ").slice(0, 1000) || null;
   const method = row.method;
   const summary = await computeScope(scope, method);
   if (summary.students === 0) return { ok: false, error: "No saved reports for this college, batch and semester" };

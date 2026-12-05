@@ -104,3 +104,9 @@ export function fmtDay(iso: string | null | undefined): string {
 
 export const csvName = (s: Pick<FinalSpiScope, "college" | "batch" | "semester">, suffix: string) =>
   `final-spi-${s.college}-${s.batch}-${s.semester}-${suffix}.csv`.replace(/[^A-Za-z0-9.-]+/g, "-");
+
+/** The batch's FSA course coverage when some semester course had no FSA; null when complete or unknown. */
+export function coverageGap(s: Pick<FinalSpiScope, "coverage">) {
+  const c = s.coverage;
+  return c && c.courses.length > 0 && c.notHeld.length > 0 ? c : null;
+}

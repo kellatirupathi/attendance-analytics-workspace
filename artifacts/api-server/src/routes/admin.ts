@@ -246,7 +246,8 @@ router.post("/final-spi/publish", async (req, res): Promise<void> => {
   }
   const note = typeof (req.body as { note?: unknown })?.note === "string" ? String((req.body as { note: string }).note).slice(0, 500) : null;
   try {
-    const result = await publishFinalSpi(scope, { by: req.session?.email ?? null, note });
+    const allowPartial = (req.body as { allowPartial?: unknown })?.allowPartial === true;
+    const result = await publishFinalSpi(scope, { by: req.session?.email ?? null, note, allowPartial });
     if (!result.ok) {
       res.status(409).json({ error: result.error });
       return;

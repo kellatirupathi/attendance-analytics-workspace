@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from "react";
-import { ArrowLeft, Download, Eye, GitCompare, Search, Send } from "lucide-react";
+import { AlertTriangle, ArrowLeft, Check, ChevronRight, Circle, Download, Eye, GitCompare, Search, Send } from "lucide-react";
 import { useToast } from "@/hooks/use-toast";
 import {
   METHOD_DETAIL,
@@ -10,6 +10,7 @@ import {
   usePreviewFinalSpi,
   usePublishFinalSpi,
   useSetFinalSpiMethod,
+  type FinalCourseCoverage,
   type FinalSpiPreview,
   type FinalSpiScope,
   type FinalSpiStats,
@@ -18,6 +19,7 @@ import {
 } from "@/hooks/useFinalSpi";
 import {
   batchStatus,
+  coverageGap,
   csvName,
   filterScopes,
   filterStudents,
@@ -39,6 +41,8 @@ import { Skeleton } from "@/components/ui/skeleton";
 import { Textarea } from "@/components/ui/textarea";
 import { Label } from "@/components/ui/label";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
+import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
+import { Checkbox } from "@/components/ui/checkbox";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { cn } from "@/lib/utils";
 
@@ -124,6 +128,78 @@ function MethodPicker({ scope, label }: { scope: FinalSpiScope; label: string })
 /*  Batch list                                                         */
 /* ------------------------------------------------------------------ */
 
+/** Held / Not Held / Not Mapped course lists of one batch. */
+function CoverageLists({ c, cols = 1 }: { c: FinalCourseCoverage; cols?: 1 | 2 | 3 }) {
+  const group = (title: string, items: string[], tone: string, icon: "held" | "not") =>
+    items.length > 0 && (
+      <div className="flex min-w-0 flex-col gap-1.5">
+        <p className={cn("text-[11px] font-semibold uppercase tracking-wider", tone)}>
+          {title} ({items.length})
+        </p>
+        <ul className="flex flex-col gap-1">
+          {items.map((name) => (
+            <li key={name} className="flex items-start gap-2 text-sm text-slate-800">
+              {icon === "held" ? (
+                <Check className="mt-0.5 h-4 w-4 shrink-0 text-emerald-600" aria-hidden />
+              ) : (
+                <Circle className="mt-0.5 h-4 w-4 shrink-0 text-amber-600" aria-hidden />
+              )}
+              <span className="min-w-0 break-words">{name}</span>
+            </li>
+          ))}
+        </ul>
+      </div>
+    );
+  return (
+    <div className={cn("grid gap-3", cols === 2 && "sm:grid-cols-2", cols === 3 && "sm:grid-cols-3")}>
+      {group("Held", c.held, "text-emerald-700", "held")}
+      {group("Not Held", c.notHeld, "text-amber-700", "not")}
+      {group("FSA Not Mapped", c.notMapped, "text-slate-600", "not")}
+    </div>
+  );
+}
+
+/** Batches table cell: "3 of 6 Courses", one bar per course, and the course names on click. */
+function CoverageCell({ scope }: { scope: FinalSpiScope }) {
+  const c = scope.coverage;
+  if (!c || c.courses.length === 0) return <span className="text-sm text-slate-500">–</span>;
+  const missing = c.notHeld.length;
+  return (
+    <Popover>
+      <PopoverTrigger asChild>
+        <button
+          type="button"
+          data-testid="fsa-coverage"
+          className="-mx-2 -my-1 flex min-h-[44px] flex-col justify-center gap-1.5 rounded-lg px-2 py-1 text-left hover:bg-slate-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-violet-600 data-[state=open]:bg-indigo-50"
+          aria-label={`Final Skill Assessment held for ${c.held.length} of ${c.courses.length} courses in ${scope.college} ${scope.batch}. Show course names`}
+        >
+          <span className="flex items-center gap-2 whitespace-nowrap">
+            <span className={cn("text-sm font-bold tabular-nums", missing ? "text-amber-700" : "text-emerald-700")}>
+              {c.held.length} of {c.courses.length}
+            </span>
+            {missing > 0 && <span className="rounded-full bg-amber-100 px-2 py-0.5 text-[11px] font-semibold text-amber-900">{missing} Not Held</span>}
+          </span>
+          <span className="flex gap-[3px]" aria-hidden>
+            {c.courses.map((name) => (
+              <span
+                key={name}
+                className={cn("h-1.5 w-4 rounded-sm", c.held.includes(name) ? "bg-emerald-600" : "bg-slate-200 outline-dashed outline-1 -outline-offset-1 outline-amber-600")}
+              />
+            ))}
+          </span>
+        </button>
+      </PopoverTrigger>
+      <PopoverContent align="start" className="w-80 max-w-[calc(100vw-32px)] bg-white p-4">
+        <p className="mb-3 flex items-baseline justify-between gap-2 text-sm font-semibold text-slate-900">
+          <span className="min-w-0 truncate">{scope.college} · {scope.semester}</span>
+          <span className="shrink-0 text-xs font-normal text-slate-600">{c.held.length} of {c.courses.length}</span>
+        </p>
+        <CoverageLists c={c} />
+      </PopoverContent>
+    </Popover>
+  );
+}
+
 function BatchList({ rows, onOpen, canPublish }: { rows: FinalSpiScope[]; onOpen: (s: FinalSpiScope) => void; canPublish: boolean }) {
   const [q, setQ] = useState("");
   const [college, setCollege] = useState("");
@@ -171,17 +247,17 @@ function BatchList({ rows, onOpen, canPublish }: { rows: FinalSpiScope[]; onOpen
           <p className="text-xs text-slate-600" aria-live="polite">{statusSummary(shown)}</p>
         </div>
         <div className="overflow-x-auto">
-          <table className="w-full min-w-[840px] border-collapse">
+          <table className="w-full min-w-[1000px] border-collapse">
             <thead className="bg-slate-50">
               <tr>
                 <th className={th}>College · Batch</th>
                 <th className={th}>Semester</th>
                 <th className={th}>Ends</th>
+                <th className={cn(th, "whitespace-normal leading-tight")}>Final Skill<br />Assessment</th>
                 <th className={th}>SPI method</th>
                 <th className={cn(th, "text-right")}>Students</th>
                 <th className={cn(th, "text-right")}>Got SPI</th>
                 <th className={th}>Status</th>
-                <th className={th}><span className="sr-only">Open</span></th>
               </tr>
             </thead>
             <tbody>
@@ -197,21 +273,27 @@ function BatchList({ rows, onOpen, canPublish }: { rows: FinalSpiScope[]; onOpen
                 const v = s.runs[0];
                 return (
                   <tr key={scopeKey(s)} className="border-t border-slate-100">
-                    <td className="max-w-[320px] px-3 py-2.5 text-sm">
-                      <span className="block truncate font-medium text-slate-900" title={s.college}>{s.college}</span>
-                      <span className="block truncate text-xs text-slate-600" title={s.batch}>{s.batch}</span>
+                    <td className="max-w-[250px] px-3 py-1.5 text-sm">
+                      <button
+                        type="button"
+                        onClick={() => onOpen(s)}
+                        aria-label={`Open ${s.college} ${s.batch} ${s.semester}`}
+                        className="group -mx-2 flex min-h-[44px] w-[calc(100%+16px)] flex-col justify-center rounded-lg px-2 text-left hover:bg-slate-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-violet-600"
+                      >
+                        <span className="flex w-full items-center gap-1">
+                          <span className="block min-w-0 truncate font-medium text-violet-700 group-hover:underline" title={s.college}>{s.college}</span>
+                          <ChevronRight className="h-4 w-4 shrink-0 text-slate-400" aria-hidden />
+                        </span>
+                        <span className="block w-full truncate text-xs text-slate-600" title={s.batch}>{s.batch}</span>
+                      </button>
                     </td>
                     <td className={td}>{s.semester}</td>
                     <td className={td}>{fmtDay(s.semesterEnd)}</td>
+                    <td className="px-3 py-2"><CoverageCell scope={s} /></td>
                     <td className="px-3 py-2"><MethodSelect scope={s} label={`SPI method for ${s.college} ${s.batch} ${s.semester}`} canPublish={canPublish} /></td>
                     <td className={cn(td, "text-right tabular-nums")}>{v ? v.students.toLocaleString("en-IN") : s.fsaStudents.toLocaleString("en-IN")}</td>
                     <td className={cn(td, "text-right tabular-nums")}>{v ? v.withSpi.toLocaleString("en-IN") : "–"}</td>
                     <td className="px-3 py-2"><StatusChip status={st} /></td>
-                    <td className="px-3 py-2 text-right">
-                      <Button variant="outline" size="sm" onClick={() => onOpen(s)} aria-label={`Open ${s.college} ${s.batch} ${s.semester}`}>
-                        Open
-                      </Button>
-                    </td>
                   </tr>
                 );
               })}
@@ -524,6 +606,8 @@ function BatchDetail({ scope, onBack, canPublish }: { scope: FinalSpiScope; onBa
   const [compareOpen, setCompareOpen] = useState(false);
   const [confirmOpen, setConfirmOpen] = useState(false);
   const [note, setNote] = useState("");
+  const [partialOk, setPartialOk] = useState(false);
+  const gap = coverageGap(scope);
   const blocked = publishBlockedReason(scope);
   const title = `${scope.college} · ${scope.batch} · ${scope.semester}`;
 
@@ -539,10 +623,11 @@ function BatchDetail({ scope, onBack, canPublish }: { scope: FinalSpiScope; onBa
   };
   const runPublish = async () => {
     try {
-      const r = await publish.mutateAsync({ ...scope, note: note.trim() || undefined });
+      const r = await publish.mutateAsync({ ...scope, note: note.trim() || undefined, allowPartial: gap != null && partialOk });
       toast({ title: `Published version #${r.runId}`, description: `${n(r.withSpi)} with SPI · ${n(r.onHold)} on hold · ${n(r.noFsa)} no FSA` });
       setConfirmOpen(false);
       setNote("");
+      setPartialOk(false);
       setPreviewData(null);
     } catch (e) {
       toast({ title: "Not published", description: (e as Error).message, variant: "destructive" });
@@ -618,6 +703,23 @@ function BatchDetail({ scope, onBack, canPublish }: { scope: FinalSpiScope; onBa
         </p>
       )}
 
+      {gap && (
+        <section aria-label="Final Skill Assessment coverage" className="flex gap-3 rounded-xl border border-amber-300 bg-amber-50 px-4 py-4">
+          <AlertTriangle className="mt-0.5 h-5 w-5 shrink-0 text-amber-700" aria-hidden />
+          <div className="flex min-w-0 flex-1 flex-col gap-3">
+            <div>
+              <p className="text-sm font-bold text-amber-950">
+                Final Skill Assessment Held For {gap.held.length} Of {gap.courses.length} Courses
+              </p>
+              <p className="text-sm text-amber-900">SPI Counts Only {gap.held.length} {gap.held.length === 1 ? "Course" : "Courses"} If Published Now.</p>
+            </div>
+            <div className="rounded-lg border border-amber-200 bg-white p-3">
+              <CoverageLists c={gap} cols={gap.notMapped.length ? 3 : 2} />
+            </div>
+          </div>
+        </section>
+      )}
+
       {compareOpen && <ComparePanel scope={scope} onClose={() => setCompareOpen(false)} />}
 
       {previewData && (
@@ -668,6 +770,17 @@ function BatchDetail({ scope, onBack, canPublish }: { scope: FinalSpiScope; onBa
             <li>{latest ? "This replaces what students see. The earlier version is kept." : "Students see it on their report straight away."}</li>
             <li>F or Ab in any course puts the SPI on hold (Skill Debt).</li>
           </ul>
+          {gap && (
+            <div className="flex flex-col gap-2 rounded-lg border border-amber-300 bg-amber-50 p-3">
+              <p className="text-sm font-semibold text-amber-950">
+                FSA held for {gap.held.length} of {gap.courses.length} courses. Not held: {gap.notHeld.join(", ")}.
+              </p>
+              <label htmlFor="final-spi-partial" className="flex items-start gap-2 text-sm text-amber-950">
+                <Checkbox id="final-spi-partial" checked={partialOk} onCheckedChange={(v) => setPartialOk(v === true)} className="mt-0.5" />
+                <span>Publish with {gap.held.length} {gap.held.length === 1 ? "course" : "courses"} only. Not held courses are left out of SPI.</span>
+              </label>
+            </div>
+          )}
           <div className="grid gap-1.5">
             <Label htmlFor="final-spi-note">Note (optional)</Label>
             <Textarea id="final-spi-note" value={note} onChange={(e) => setNote(e.target.value)} maxLength={500} rows={2} placeholder="e.g. Approved by Academics on 30 Nov" />
@@ -676,7 +789,7 @@ function BatchDetail({ scope, onBack, canPublish }: { scope: FinalSpiScope; onBa
             <Button variant="outline" onClick={() => setConfirmOpen(false)} disabled={publish.isPending}>
               Cancel
             </Button>
-            <Button onClick={() => void runPublish()} disabled={publish.isPending}>
+            <Button onClick={() => void runPublish()} disabled={publish.isPending || (gap != null && !partialOk)}>
               {publish.isPending ? "Publishing…" : latest ? "Re-publish" : "Publish"}
             </Button>
           </DialogFooter>
